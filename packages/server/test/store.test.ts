@@ -37,6 +37,15 @@ describe('store', () => {
     expect((await readHistory(f, 1)).map((r) => r.revision)).toEqual([2]);
     expect(await readHistory(path.join(dir, 'none.jsonl'))).toEqual([]);
   });
+  it('append after a truncated tail keeps history readable', async () => {
+    const f = path.join(dir, 'h.jsonl');
+    await appendHistory(f, rec(1));
+    await appendHistory(f, rec(2));
+    fs.appendFileSync(f, '{"revision":3,"at"');
+    await appendHistory(f, rec(3));
+    await appendHistory(f, rec(4));
+    expect((await readHistory(f)).map((r) => r.revision)).toEqual([1, 2, 3, 4]);
+  });
   it('corrupt middle history line throws', async () => {
     const f = path.join(dir, 'h.jsonl');
     fs.writeFileSync(f, JSON.stringify(rec(1)) + '\n{bad\n' + JSON.stringify(rec(3)) + '\n');
@@ -65,6 +74,12 @@ describe('ids & paths', () => {
     expect(archDir('s')).toBe('/h/projects/s/architecture');
     expect(chatFile('s', 'c_1')).toBe('/h/projects/s/chats/c_1.json');
     expect(graphDir('s', 'g_1')).toBe('/h/projects/s/graphs/g_1');
+    process.env.ALTUM_HOME = '';
+    expect(altumHome()).toBe(path.join(os.homedir(), '.altum'));
+    process.env.ALTUM_HOME = '  ';
+    expect(altumHome()).toBe(path.join(os.homedir(), '.altum'));
+    process.env.ALTUM_HOME = 'rel/x';
+    expect(altumHome()).toBe(path.resolve('rel/x'));
     if (old === undefined) delete process.env.ALTUM_HOME; else process.env.ALTUM_HOME = old;
   });
 });

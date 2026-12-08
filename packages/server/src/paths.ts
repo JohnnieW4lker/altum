@@ -2,7 +2,8 @@ import os from 'node:os';
 import path from 'node:path';
 
 export function altumHome(): string {
-  return process.env.ALTUM_HOME ?? path.join(os.homedir(), '.altum');
+  const env = process.env.ALTUM_HOME?.trim();
+  return env ? path.resolve(env) : path.join(os.homedir(), '.altum');
 }
 export const daemonFile = (): string => path.join(altumHome(), 'daemon.json');
 export const projectDir = (slug: string): string => path.join(altumHome(), 'projects', slug);

@@ -38,7 +38,29 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 
 export async function appendHistory(file: string, rec: ChangeRecord): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
+  await truncatePartialTail(file);
   await fs.appendFile(file, JSON.stringify(rec) + '\n');
+}
+
+/** Drop a crash-truncated last line (no trailing newline) so appends never glue onto it. */
+async function truncatePartialTail(file: string): Promise<void> {
+  let fh;
+  try {
+    fh = await fs.open(file, 'r+');
+  } catch (e) {
+    if (isMissing(e)) return;
+    throw e;
+  }
+  try {
+    const { size } = await fh.stat();
+    if (size === 0) return;
+    const buf = Buffer.alloc(size);
+    await fh.read(buf, 0, size, 0);
+    if (buf[size - 1] === 0x0a) return;
+    await fh.truncate(buf.lastIndexOf(0x0a) + 1);
+  } finally {
+    await fh.close();
+  }
 }
 
 export async function readHistory(file: string, sinceRevision?: number): Promise<ChangeRecord[]> {
