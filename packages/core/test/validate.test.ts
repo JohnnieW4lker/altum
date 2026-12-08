@@ -19,6 +19,22 @@ describe('validateDoc', () => {
     ]);
   });
 
+  it('warns on map rule targets that name no map node, with a hint for arch: prefixes', () => {
+    const map = mkMap([
+      { id: 'infra', kind: 'layer', name: 'Infra' },
+      { id: 'domain', kind: 'layer', name: 'Domain', rules: [
+        { type: 'may-not-depend-on', target: 'arch:infra' },
+        { type: 'may-depend-only-on', targets: ['infra', 'nope', 'toString'] },
+        { type: 'may-not-depend-on', target: 'infra' },
+      ] },
+    ]);
+    expect(validateDoc(map)).toEqual([
+      { level: 'warning', message: "rule on 'domain' targets unknown map node 'arch:infra' (use the bare id 'infra')", elementId: 'domain' },
+      { level: 'warning', message: "rule on 'domain' targets unknown map node 'nope'", elementId: 'domain' },
+      { level: 'warning', message: "rule on 'domain' targets unknown map node 'toString'", elementId: 'domain' },
+    ]);
+  });
+
   it('treats prototype keys as missing ids', () => {
     const g = mkGraph([
       { id: 'a', kind: 'block', name: 'A', parentId: 'constructor' },

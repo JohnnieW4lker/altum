@@ -101,5 +101,20 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
     }
   }
 
+  // Rule targets are bare map ids; warning (not error) so removing a map node never blocks later map edits.
+  if (isMap) {
+    for (const n of Object.values(nodes)) {
+      for (const r of n.rules ?? []) {
+        const targets = r.type === 'may-not-depend-on' ? [r.target] : r.type === 'may-depend-only-on' ? r.targets : [];
+        for (const t of targets) {
+          if (has(nodes, t)) continue;
+          const bare = t.startsWith(ARCH_PREFIX) ? t.slice(ARCH_PREFIX.length) : undefined;
+          const hint = bare !== undefined && has(nodes, bare) ? ` (use the bare id '${bare}')` : '';
+          warn(`rule on '${n.id}' targets unknown map node '${t}'${hint}`, n.id);
+        }
+      }
+    }
+  }
+
   return issues;
 }
