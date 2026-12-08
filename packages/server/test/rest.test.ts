@@ -52,6 +52,20 @@ describe('http', () => {
     expect(opSchema.safeParse({ op: 'updateNode', id: 'a', set: { bogus: 1 } }).success).toBe(false);
   });
 
+  it('element ids must match the id pattern (no __proto__, arch: prefix, spaces, >100 chars)', () => {
+    const addNode = (id: string) => opSchema.safeParse({ op: 'addNode', node: { id, kind: 'class', name: 'X' } }).success;
+    const addEdge = (id: string) => opSchema.safeParse({ op: 'addEdge', edge: { id, from: 'a', to: 'b', kind: 'calls' } }).success;
+    for (const bad of ['__proto__', 'arch:x', '', 'a b', '-a', 'x'.repeat(101)]) {
+      expect(addNode(bad), bad).toBe(false);
+      expect(addEdge(bad), bad).toBe(false);
+    }
+    for (const ok of ['a', 'Order_1', 'billing.invoice-v2', 'x'.repeat(100)]) {
+      expect(addNode(ok), ok).toBe(true);
+      expect(addEdge(ok), ok).toBe(true);
+    }
+    expect(opSchema.safeParse({ op: 'addEdge', edge: { from: 'a', to: 'arch:b', kind: 'calls' } }).success).toBe(true);
+  });
+
   it('stale same-field write -> 400 with conflict text', async () => {
     await post(`/api/graphs/${graphId}/ops`, addA);
     const upd = (name: string) => ({ baseRevision: 1, ops: [{ op: 'updateNode', id: 'a', set: { name } }] });

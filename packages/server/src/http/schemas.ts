@@ -5,6 +5,9 @@ const nodeKind = z.enum([...SYSTEM_KINDS, ...CLASS_KINDS, 'block']);
 const edgeKind = z.enum(EDGE_KINDS);
 export const status = z.enum(STATUSES);
 const str = z.string();
+/** Explicit element ids: no prototype keys, no `arch:` prefix, no whitespace. */
+const elementId = z.string().max(100).regex(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/,
+  'id must start with a letter or digit and contain only letters, digits, _ . - (max 100 chars)');
 
 const details = z.object({
   responsibilities: z.array(str).optional(),
@@ -20,7 +23,7 @@ const rule = z.discriminatedUnion('type', [
 ]);
 
 export const nodeInput = z.object({
-  id: str, kind: nodeKind, name: str,
+  id: elementId, kind: nodeKind, name: str,
   description: str.optional(), parentId: z.union([str, z.null()]).optional(), status: status.optional(),
   tags: z.array(str).optional(), details: details.optional(), codeRef: str.optional(),
   paths: z.array(str).optional(), rules: z.array(rule).optional(),
@@ -35,7 +38,7 @@ const nodePatch = z.object({
 }).strict();
 
 export const edgeInput = z.object({
-  id: str.optional(), from: str, to: str, kind: edgeKind, label: str.optional(), status: status.optional(),
+  id: elementId.optional(), from: str, to: str, kind: edgeKind, label: str.optional(), status: status.optional(),
 }).strict();
 
 const edgePatch = z.object({
