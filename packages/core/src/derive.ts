@@ -23,6 +23,7 @@ function descendants(doc: Doc, rootId: string): GNode[] {
 }
 
 export function effectiveStatus(doc: Doc, nodeId: string): Status {
+  if (!Object.hasOwn(doc.nodes, nodeId)) throw new Error(`Unknown node ${nodeId}`);
   const node = doc.nodes[nodeId];
   if (childrenOf(doc, nodeId).length === 0) return node.status;
   const leaves = descendants(doc, nodeId).filter(

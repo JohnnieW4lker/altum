@@ -21,6 +21,11 @@ describe('effectiveStatus', () => {
     expect(effectiveStatus(g, 'b')).toBe('approved');
     expect(effectiveStatus(g, 'c0')).toBe('removed');
   });
+  it('throws a clear error for unknown or prototype ids', () => {
+    const g = blockWith('done');
+    expect(() => effectiveStatus(g, 'nope')).toThrow('Unknown node nope');
+    expect(() => effectiveStatus(g, 'constructor')).toThrow('Unknown node constructor');
+  });
   it('childrenOf', () => expect(childrenOf(blockWith('done', 'done'), 'b')).toHaveLength(2));
 });
 
