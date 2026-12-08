@@ -30,8 +30,10 @@ export interface GEdge {
 }
 export type NodeInput = Pick<GNode,'id'|'kind'|'name'> & Partial<Pick<GNode,'description'|'parentId'|'status'|'tags'|'details'|'codeRef'|'paths'|'rules'>>;
 export type EdgeInput = Pick<GEdge,'from'|'to'|'kind'> & Partial<Pick<GEdge,'id'|'label'|'status'>>;
-export type NodePatch = Partial<Omit<NodeInput,'id'>>;
-export type EdgePatch = Partial<Pick<GEdge,'kind'|'label'|'status'>>;
+/** In patches, `null` on an optional field means "clear this field" (`parentId: null` still means root). */
+type Clearable<T, K extends keyof T> = { [P in keyof T]: P extends K ? T[P] | null : T[P] };
+export type NodePatch = Clearable<Partial<Omit<NodeInput,'id'>>, 'details'|'codeRef'|'paths'|'rules'>;
+export type EdgePatch = Clearable<Partial<Pick<GEdge,'kind'|'label'|'status'>>, 'label'>;
 
 export type Op =
   | { op: 'addNode'; node: NodeInput }

@@ -85,7 +85,7 @@ describe('invertRecord / docAtRevision', () => {
   it('invert undoes a record', () => {
     const g = base();
     const { doc, record } = applyOps(g, [
-      { op: 'updateNode', id: 'a', set: { name: 'A2', codeRef: 'x.ts', details: undefined } },
+      { op: 'updateNode', id: 'a', set: { name: 'A2', codeRef: 'x.ts', details: null } },
       { op: 'addNode', node: { id: 'c', kind: 'class', name: 'C' } },
       { op: 'updateEdge', id: 'e1', set: { label: 'l' } },
       { op: 'removeEdge', id: 'e1' },
@@ -94,6 +94,19 @@ describe('invertRecord / docAtRevision', () => {
     const undone = applyOps(doc, invertRecord(record), A).doc;
     expect(strip(undone)).toEqual(strip(g));
     expect(undone.revision).toBe(3);
+  });
+  it('invert survives a JSON round trip, restoring fields added by the update', () => {
+    const g = base();
+    const { doc, record } = applyOps(g, [{ op: 'updateNode', id: 'a', set: { codeRef: 'x.ts', details: null } }, { op: 'updateEdge', id: 'e1', set: { label: 'l' } }], A);
+    const ops = JSON.parse(JSON.stringify(invertRecord(record)));
+    expect(strip(applyOps(doc, ops, A).doc)).toEqual(strip(g));
+  });
+  it('null clears an optional field; unknown patch keys throw with opIndex', () => {
+    const g = mkGraph([{ id: 'a', kind: 'class', name: 'A', codeRef: 'x.ts' }]);
+    expect(applyOps(g, [{ op: 'updateNode', id: 'a', set: { codeRef: null } }], A).doc.nodes.a).not.toHaveProperty('codeRef');
+    expect(() => applyOps(g, [{ op: 'updateNode', id: 'a', set: { codeRef: null } }, { op: 'updateNode', id: 'a', set: { id: 'x' } as never }], A))
+      .toThrow(expect.objectContaining({ name: 'OpError', opIndex: 1, message: expect.stringContaining("'id'") }));
+    expect(() => applyOps(g, [{ op: 'updateNode', id: 'a', set: JSON.parse('{"__proto__":{"x":1}}') }], A)).toThrow(OpError);
   });
   it('docAtRevision reconstructs past state', () => {
     const g0 = base();

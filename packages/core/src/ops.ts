@@ -25,11 +25,16 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /** Apply a patch to an element; returns the sorted names of fields whose value actually changed. */
-function patch(target: object, set: object): string[] {
+const NODE_PATCH_KEYS = new Set(['name', 'kind', 'description', 'parentId', 'status', 'tags', 'details', 'codeRef', 'paths', 'rules']);
+const EDGE_PATCH_KEYS = new Set(['kind', 'label', 'status']);
+const CLEARABLE = new Set(['details', 'codeRef', 'paths', 'rules', 'label']);
+
+function patch(target: object, set: object, allowed: Set<string>, fail: (msg: string) => never): string[] {
   const t = target as Record<string, unknown>;
   const changed: string[] = [];
+  for (const k of Object.keys(set)) if (!allowed.has(k)) fail(`field '${k}' cannot be set`);
   for (const [k, v] of Object.entries(set)) {
-    if (v === undefined) {
+    if (v === undefined || (v === null && CLEARABLE.has(k))) {
       if (Object.hasOwn(t, k)) { delete t[k]; changed.push(k); }
     } else if (!deepEqual(t[k], v)) {
       t[k] = structuredClone(v);
@@ -65,7 +70,7 @@ export function applyOps<D extends Doc>(
         if (!has(result.nodes, op.id)) fail(`node '${op.id}' not found`);
         const node = result.nodes[op.id]!;
         const before = structuredClone(node);
-        const fields = patch(node, op.set);
+        const fields = patch(node, op.set, NODE_PATCH_KEYS, fail);
         if (fields.length === 0) break;
         node.updatedBy = actor; node.updatedRev = rev;
         changes.push({ target: 'node', id: op.id, action: 'update', fields, before, after: structuredClone(node) });
@@ -99,7 +104,7 @@ export function applyOps<D extends Doc>(
         if (!has(result.edges, op.id)) fail(`edge '${op.id}' not found`);
         const edge = result.edges[op.id]!;
         const before = structuredClone(edge);
-        const fields = patch(edge, op.set);
+        const fields = patch(edge, op.set, EDGE_PATCH_KEYS, fail);
         if (fields.length === 0) break;
         edge.updatedBy = actor; edge.updatedRev = rev;
         changes.push({ target: 'edge', id: op.id, action: 'update', fields, before, after: structuredClone(edge) });
@@ -149,7 +154,7 @@ export function invertRecord(record: ChangeRecord): Op[] {
 function restoreSet(c: ChangeEntry): never {
   const before = c.before as unknown as Record<string, unknown>;
   const set: Record<string, unknown> = {};
-  for (const f of c.fields) set[f] = Object.hasOwn(before, f) ? structuredClone(before[f]) : undefined;
+  for (const f of c.fields) set[f] = Object.hasOwn(before, f) ? structuredClone(before[f]) : null;
   return set as never;
 }
 
