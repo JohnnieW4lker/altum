@@ -1,0 +1,112 @@
+import { childrenOf, effectiveStatus, progress } from './derive.js';
+import type { ArchitectureMap, BranchGraph, Doc, GEdge, GNode, Rule } from './model.js';
+import type { Violation } from './rules.js';
+
+const ARCH_PREFIX = 'arch:';
+
+export function ruleText(rule: Rule): string {
+  switch (rule.type) {
+    case 'may-not-depend-on': return `may not depend on ${rule.target}`;
+    case 'may-depend-only-on': return `may depend only on ${rule.targets.join(', ')}`;
+    case 'placement': return `placement: ${rule.kind ?? 'any'} ${rule.pattern}${rule.note ? ` — ${rule.note}` : ''}`;
+    case 'note': return `note: ${rule.text}`;
+  }
+}
+
+function firstLine(text: string): string {
+  const line = text.split('\n')[0].trim();
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+}
+
+function nodeLine(doc: Doc, n: GNode, suffix = ''): string {
+  const desc = firstLine(n.description);
+  return `${n.kind} ${n.name} [${n.id}] (${effectiveStatus(doc, n.id)})${desc ? ` — ${desc}` : ''}${suffix}`;
+}
+
+function byName(a: GNode, b: GNode): number {
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+export function renderOutline(opts: { map?: ArchitectureMap; graph?: BranchGraph; violations?: Violation[] }): string {
+  const { map, graph } = opts;
+  const lines: string[] = [];
+  const edges: GEdge[] = [];
+
+  if (graph) {
+    const { done, total } = progress(graph);
+    lines.push(`Branch ${graph.branch} · rev ${graph.revision} · ${done}/${total} done`);
+  }
+  if (map) {
+    lines.push(`Architecture · rev ${map.revision}${map.style?.label ? ` · ${map.style.label}` : ''}`);
+  }
+
+  const printGraph = (n: GNode, depth: number, seen: Set<string>) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id);
+    lines.push(`${'  '.repeat(depth)}${nodeLine(graph!, n)}`);
+    for (const c of childrenOf(graph!, n.id).sort(byName)) printGraph(c, depth + 1, seen);
+  };
+
+  const placedIn = (parentId: string | null): boolean =>
+    map !== undefined && parentId !== null && parentId.startsWith(ARCH_PREFIX) && Object.hasOwn(map.nodes, parentId.slice(ARCH_PREFIX.length));
+
+  if (map) {
+    // map ids that have graph content in their own subtree
+    const hasContent = new Set<string>();
+    if (graph) {
+      for (const n of Object.values(graph.nodes)) {
+        if (!placedIn(n.parentId)) continue;
+        let cur: string | null = n.parentId!.slice(ARCH_PREFIX.length);
+        while (cur !== null && Object.hasOwn(map.nodes, cur) && !hasContent.has(cur)) {
+          hasContent.add(cur);
+          cur = map.nodes[cur].parentId;
+        }
+      }
+    }
+    const seen = new Set<string>();
+    const printMap = (n: GNode, depth: number) => {
+      if (seen.has(n.id)) return;
+      seen.add(n.id);
+      const pad = '  '.repeat(depth);
+      if (graph && !hasContent.has(n.id)) {
+        lines.push(`${pad}${nodeLine(map, n, ' …')}`);
+        return;
+      }
+      lines.push(`${pad}${nodeLine(map, n)}`);
+      if (n.paths?.length) lines.push(`${pad}  paths: ${n.paths.join(', ')}`);
+      for (const r of n.rules ?? []) lines.push(`${pad}  rule: ${ruleText(r)}`);
+      for (const c of childrenOf(map, n.id).sort(byName)) printMap(c, depth + 1);
+      if (graph) {
+        const gseen = new Set<string>();
+        for (const g of childrenOf(graph, `${ARCH_PREFIX}${n.id}`).sort(byName)) printGraph(g, depth + 1, gseen);
+      }
+    };
+    for (const r of childrenOf(map, null).sort(byName)) printMap(r, 0);
+    if (graph) {
+      const unplaced = Object.values(graph.nodes).filter((n) => !placedIn(n.parentId) && (n.parentId === null || n.parentId.startsWith(ARCH_PREFIX)));
+      const gseen = new Set<string>();
+      if (unplaced.length > 0) {
+        lines.push('Unplaced:');
+        for (const n of unplaced.sort(byName)) printGraph(n, 1, gseen);
+      }
+    }
+    edges.push(...Object.values(graph ? graph.edges : map.edges));
+  } else if (graph) {
+    const gseen = new Set<string>();
+    const roots = Object.values(graph.nodes).filter((n) => n.parentId === null || n.parentId.startsWith(ARCH_PREFIX));
+    for (const n of roots.sort(byName)) printGraph(n, 0, gseen);
+    edges.push(...Object.values(graph.edges));
+  }
+
+  if (edges.length > 0) {
+    lines.push('Edges:');
+    for (const e of edges.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      lines.push(`  ${e.from} -${e.kind}-> ${e.to} (${e.status})`);
+    }
+  }
+  if (opts.violations?.length) {
+    lines.push('Rule violations:');
+    for (const v of opts.violations) lines.push(`  ${v.message}`);
+  }
+  return lines.join('\n');
+}
