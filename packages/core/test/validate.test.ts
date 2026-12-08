@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { validateDoc } from '@altum/core';
+import { mkGraph, mkMap } from './helpers.js';
+
+const errors = (is: ReturnType<typeof validateDoc>) => is.filter(i => i.level === 'error');
+const warnings = (is: ReturnType<typeof validateDoc>) => is.filter(i => i.level === 'warning');
+
+describe('validateDoc', () => {
+  it('accepts a layered graph referencing the map', () => {
+    const map = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]);
+    const g = mkGraph([{ id: 'order', kind: 'class', name: 'Order', parentId: 'arch:domain' }]);
+    expect(errors(validateDoc(g, map))).toEqual([]);
+  });
+
+  it('rejects unknown arch ref', () => {
+    const g = mkGraph([{ id: 'x', kind: 'class', name: 'X', parentId: 'arch:nope' }]);
+    expect(validateDoc(g, mkMap([]))[0]).toMatchObject({ level: 'error', elementId: 'x' });
+  });
+
+  it('rejects parent cycle', () => {
+    const g = mkGraph([
+      { id: 'a', kind: 'block', name: 'A', parentId: 'b' },
+      { id: 'b', kind: 'block', name: 'B', parentId: 'a' },
+    ]);
+    const errs = errors(validateDoc(g));
+    expect(errs.length).toBeGreaterThan(0);
+    expect(errs.some(e => e.message.includes('a') && e.message.includes('b') && /cycle/i.test(e.message))).toBe(true);
+  });
+
+  it('rejects missing parent', () => {
+    const g = mkGraph([{ id: 'a', kind: 'block', name: 'A', parentId: 'ghost' }]);
+    expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'a' }]);
+  });
+
+  it('rejects children under a class', () => {
+    const g = mkGraph([
+      { id: 'c', kind: 'class', name: 'C' },
+      { id: 'm', kind: 'function', name: 'm', parentId: 'c' },
+    ]);
+    expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'm' }]);
+  });
+
+  it('rejects class kinds and arch refs inside the map', () => {
+    const map = mkMap([
+      { id: 'c', kind: 'class', name: 'C' },
+      { id: 's', kind: 'system', name: 'S', parentId: 'arch:other' },
+    ]);
+    const errs = errors(validateDoc(map));
+    expect(errs.map(e => e.elementId).sort()).toEqual(['c', 's']);
+  });
+
+  it('rejects paths/rules on graph nodes', () => {
+    const g = mkGraph([
+      { id: 'a', kind: 'block', name: 'A', paths: ['src/**'] },
+      { id: 'b', kind: 'block', name: 'B', rules: [{ type: 'note', text: 'x' }] },
+    ]);
+    expect(errors(validateDoc(g)).map(e => e.elementId).sort()).toEqual(['a', 'b']);
+  });
+
+  it('warns on unusual nesting', () => {
+    const g = mkGraph([
+      { id: 'b', kind: 'block', name: 'B' },
+      { id: 'l', kind: 'layer', name: 'L', parentId: 'b' },
+    ]);
+    const is = validateDoc(g);
+    expect(errors(is)).toEqual([]);
+    expect(warnings(is)).toEqual([
+      { level: 'warning', message: "layer 'l' inside block 'b' is unusual", elementId: 'l' },
+    ]);
+  });
+
+  it('does not warn on standard nesting, incl. arch parent kind', () => {
+    const map = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]);
+    const g = mkGraph([
+      { id: 'mod', kind: 'module', name: 'M', parentId: 'arch:domain' },
+      { id: 'blk', kind: 'block', name: 'B', parentId: 'mod' },
+      { id: 'cls', kind: 'class', name: 'C', parentId: 'blk' },
+    ]);
+    expect(validateDoc(g, map)).toEqual([]);
+  });
+
+  it('rejects edge to missing node', () => {
+    const g = mkGraph([{ id: 'a', kind: 'block', name: 'A' }], [{ from: 'a', to: 'zzz', kind: 'calls' }]);
+    expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'e1' }]);
+  });
+
+  it('rejects arch edge endpoint in a map and unknown arch endpoint in a graph', () => {
+    const map = mkMap([{ id: 's', kind: 'system', name: 'S' }], [{ from: 's', to: 'arch:x', kind: 'calls' }]);
+    expect(errors(validateDoc(map)).map(e => e.elementId)).toEqual(['e1']);
+    const g = mkGraph([{ id: 'a', kind: 'block', name: 'A' }], [{ from: 'a', to: 'arch:nope', kind: 'calls' }]);
+    expect(errors(validateDoc(g, mkMap([]))).map(e => e.elementId)).toEqual(['e1']);
+  });
+
+  it('rejects unknown kind, edge kind and status', () => {
+    const g = mkGraph(
+      [{ id: 'a', kind: 'weird' as never, name: 'A', status: 'bogus' as never }, { id: 'b', kind: 'block', name: 'B' }],
+      [{ from: 'a', to: 'b', kind: 'teleports' as never }],
+    );
+    expect(errors(validateDoc(g)).length).toBe(3);
+  });
+});

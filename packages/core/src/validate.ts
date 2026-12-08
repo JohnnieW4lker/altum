@@ -1,0 +1,100 @@
+import {
+  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS,
+  type ArchitectureMap, type Doc, type GNode, type Issue, type NodeKind,
+} from './model.js';
+
+const ARCH_PREFIX = 'arch:';
+const isClassLevel = (k: string) => (CLASS_KINDS as readonly string[]).includes(k);
+const isSystemKind = (k: string) => (SYSTEM_KINDS as readonly string[]).includes(k);
+const isKnownKind = (k: string) => isSystemKind(k) || isClassLevel(k) || k === 'block';
+
+/** Usual children per parent kind; anything else triggers an "unusual" warning. */
+function usualChild(parent: NodeKind, child: NodeKind): boolean {
+  switch (parent) {
+    case 'system': return child === 'container';
+    case 'container': return child === 'layer' || child === 'module';
+    case 'layer':
+    case 'module': return child === 'module' || child === 'block' || isClassLevel(child);
+    case 'block': return child === 'block' || isClassLevel(child);
+    default: return false;
+  }
+}
+
+export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
+  const issues: Issue[] = [];
+  const err = (message: string, elementId: string): void => { issues.push({ level: 'error', message, elementId }); };
+  const warn = (message: string, elementId: string): void => { issues.push({ level: 'warning', message, elementId }); };
+  const isMap = doc.type === 'architecture';
+  const nodes = doc.nodes;
+
+  const archRefKind = (ref: string): NodeKind | undefined => archMap?.nodes[ref.slice(ARCH_PREFIX.length)]?.kind;
+
+  for (const n of Object.values(nodes)) {
+    if (!isKnownKind(n.kind)) err(`node '${n.id}' has unknown kind '${n.kind}'`, n.id);
+    if (!(STATUSES as readonly string[]).includes(n.status)) err(`node '${n.id}' has unknown status '${n.status}'`, n.id);
+    if (isMap && isKnownKind(n.kind) && !isSystemKind(n.kind)) {
+      err(`node '${n.id}' has kind '${n.kind}', which is not allowed in the architecture map`, n.id);
+    }
+    if (!isMap && (n.paths !== undefined || n.rules !== undefined)) {
+      err(`node '${n.id}' has paths/rules, which are only allowed in the architecture map`, n.id);
+    }
+    checkParent(n);
+  }
+
+  function checkParent(n: GNode): void {
+    const pid = n.parentId;
+    if (pid === null || pid === undefined) return;
+    let parentKind: NodeKind | undefined;
+    if (pid.startsWith(ARCH_PREFIX)) {
+      if (isMap) return err(`node '${n.id}' has arch reference '${pid}', not allowed inside the architecture map`, n.id);
+      if (archMap) {
+        parentKind = archRefKind(pid);
+        if (!parentKind) return err(`node '${n.id}' references unknown architecture node '${pid}'`, n.id);
+      }
+    } else {
+      const parent = nodes[pid];
+      if (!parent) return err(`node '${n.id}' has missing parent '${pid}'`, n.id);
+      parentKind = parent.kind;
+      const cycle = findCycle(n.id);
+      if (cycle) return err(`parent cycle: ${cycle.join(' -> ')}`, n.id);
+      if (isClassLevel(parent.kind)) {
+        return err(`node '${n.id}' cannot be inside ${parent.kind} '${pid}': class-level nodes cannot have children`, n.id);
+      }
+    }
+    if (parentKind && isKnownKind(n.kind) && isKnownKind(parentKind) && !usualChild(parentKind, n.kind)) {
+      warn(`${n.kind} '${n.id}' inside ${parentKind} '${pid}' is unusual`, n.id);
+    }
+  }
+
+  /** Walks the parent chain from `start`; returns the path if it loops back to `start`. */
+  function findCycle(start: string): string[] | undefined {
+    const path = [start];
+    const visited = new Set(path);
+    let cur = nodes[start]?.parentId;
+    while (cur && !cur.startsWith(ARCH_PREFIX) && nodes[cur]) {
+      path.push(cur);
+      if (cur === start) return path;
+      if (visited.has(cur)) return undefined; // cycle not involving start; reported on its own members
+      visited.add(cur);
+      cur = nodes[cur].parentId;
+    }
+    return undefined;
+  }
+
+  for (const e of Object.values(doc.edges)) {
+    if (!(EDGE_KINDS as readonly string[]).includes(e.kind)) err(`edge '${e.id}' has unknown kind '${e.kind}'`, e.id);
+    if (!(STATUSES as readonly string[]).includes(e.status)) err(`edge '${e.id}' has unknown status '${e.status}'`, e.id);
+    for (const end of [e.from, e.to]) {
+      if (end.startsWith(ARCH_PREFIX)) {
+        if (isMap) err(`edge '${e.id}' has arch reference '${end}', not allowed inside the architecture map`, e.id);
+        else if (archMap && !archMap.nodes[end.slice(ARCH_PREFIX.length)]) {
+          err(`edge '${e.id}' references unknown architecture node '${end}'`, e.id);
+        }
+      } else if (!nodes[end]) {
+        err(`edge '${e.id}' endpoint '${end}' does not exist`, e.id);
+      }
+    }
+  }
+
+  return issues;
+}
