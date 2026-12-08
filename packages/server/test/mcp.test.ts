@@ -167,6 +167,32 @@ describe('mcp', () => {
     expect(graph.nodes.invoice.description).toBe('_Agent note:_ implemented');
   });
 
+  it('node_set_status does not overwrite user edits the agent has not read', async () => {
+    const chatId = await designed();
+    await call('graph_get', { chatId });
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { status: 'removed' })]);
+    const r = await call('node_set_status', { chatId, nodeIds: ['invoice'], status: 'done' });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain('op #0 invoice [status]: status changed by user at revision 2');
+    expect((await ws.getGraph(graphId)).graph.nodes.invoice.status).toBe('removed');
+    await call('graph_get', { chatId });
+    expect((await call('node_set_status', { chatId, nodeIds: ['invoice'], status: 'done' })).text).toMatch(/^revision 3/);
+    // explicit baseRevision overrides the last-read revision
+    await ws.applyGraph(graphId, 'user', 3, [op.set('repo', { status: 'removed' })]);
+    const stale = await call('node_set_status', { chatId, nodeIds: ['repo'], status: 'done', baseRevision: 1 });
+    expect(stale.isError).toBe(true);
+    expect((await call('node_set_status', { chatId, nodeIds: ['repo'], status: 'done', baseRevision: 4 })).text)
+      .toMatch(/^revision 5/);
+  });
+
+  it('node_set_status twice on one node without re-reading: own writes never conflict', async () => {
+    const chatId = await designed();
+    await call('graph_get', { chatId });
+    expect((await call('node_set_status', { chatId, nodeIds: ['invoice'], status: 'in-progress' })).text).toMatch(/^revision 2/);
+    expect((await call('node_set_status', { chatId, nodeIds: ['invoice'], status: 'done' })).text).toMatch(/^revision 3/);
+  });
+
   it('expand_block on a non-block is an error', async () => {
     const chatId = await designed();
     const r = await call('expand_block', {

@@ -290,37 +290,39 @@ export function registerTools(server: McpServer, ws: Workspace): void {
 
   tool('node_set_status',
     'Report implementation progress on graph nodes: set status (usually in-progress, done or missing), optionally the '
-    + 'code location (codeRef) and a note appended to each node\'s description. Uses the current revision; no baseRevision needed.',
+    + 'code location (codeRef) and a note appended to each node\'s description. Based on your last graph_get unless '
+    + 'you pass baseRevision; fails if the user changed the same fields since then (re-read and retry).',
     {
       chatId,
       nodeIds: z.array(z.string()).min(1),
       status: statusSchema,
       codeRef: z.string().optional().describe('Where the code lives, e.g. "src/Billing/Invoice.php" or "src/a.ts#Foo".'),
       note: z.string().optional().describe('Short note for the user, e.g. why a node is missing.'),
+      baseRevision: baseRevision.optional().describe('Revision your status change is based on; defaults to your last read.'),
     },
     async (a) => {
       const { actor, graphId } = await graphCtx(a.chatId);
-      const attempt = async (): Promise<WriteResult> => {
-        const { graph } = await ws.getGraph(graphId);
-        const statusOps: Op[] = a.nodeIds.map((id) => {
-          if (!Object.hasOwn(graph.nodes, id)) throw new UserError(`Unknown node ${id}`);
-          const desc = graph.nodes[id].description;
-          return {
-            op: 'updateNode', id, set: {
-              status: a.status,
-              ...(a.codeRef !== undefined ? { codeRef: a.codeRef } : {}),
-              ...(a.note !== undefined ? { description: `${desc ? `${desc}\n\n` : ''}_Agent note:_ ${a.note}` } : {}),
-            },
-          };
-        });
-        return ws.applyGraph(graphId, actor, graph.revision, statusOps);
-      };
-      try {
-        return writeText(await attempt());
-      } catch (e) {
-        if (e instanceof UserError && e.message.includes(GRAPH_CONFLICT_HINT)) return writeText(await attempt());
-        throw e;
+      const { graph } = await ws.getGraph(graphId);
+      const statusOps: Op[] = a.nodeIds.map((id) => {
+        if (!Object.hasOwn(graph.nodes, id)) throw new UserError(`Unknown node ${id}`);
+        const desc = graph.nodes[id].description;
+        return {
+          op: 'updateNode', id, set: {
+            status: a.status,
+            ...(a.codeRef !== undefined ? { codeRef: a.codeRef } : {}),
+            ...(a.note !== undefined ? { description: `${desc ? `${desc}\n\n` : ''}_Agent note:_ ${a.note}` } : {}),
+          },
+        };
+      });
+      let base = a.baseRevision;
+      if (base === undefined) {
+        // Last read, advanced past the agent's own later writes (they are not unseen edits).
+        // No last read: nothing to compare against, so use the current revision.
+        base = graph.seen[actor] ?? graph.revision;
+        const firstOther = (await ws.history('graph', graphId, base)).find((r) => r.actor !== actor);
+        base = firstOther ? firstOther.revision - 1 : graph.revision;
       }
+      return writeText(await ws.applyGraph(graphId, actor, base, statusOps));
     });
 
   tool('expand_block',
