@@ -173,6 +173,21 @@ describe('mcp', () => {
     expect(o).not.toContain('Invoice [invoice]');
   });
 
+  it('graph_get format json stays valid JSON when there are unseen changes', async () => {
+    const chatId = await designed();
+    await call('graph_get', { chatId });
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { description: 'by user' })]);
+    const full = JSON.parse((await call('graph_get', { chatId, format: 'json' })).text);
+    expect(full.nodes.invoice.description).toBe('by user');
+    expect(full.unseenChanges).toHaveLength(1);
+    expect(full.unseenChanges[0].actor).toBe('user');
+    await ws.applyGraph(graphId, 'user', 2, [op.set('invoicing', { description: 'again' })]);
+    const sub = JSON.parse((await call('graph_get', { chatId, rootNodeId: 'invoicing', format: 'json' })).text);
+    expect(sub.unseenChanges).toHaveLength(1);
+    expect(JSON.parse((await call('graph_get', { chatId, format: 'json' })).text).unseenChanges).toEqual([]);
+  });
+
   it('node_set_status marks done with codeRef and shows progress', async () => {
     const chatId = await designed();
     const r = await call('node_set_status', {

@@ -199,7 +199,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
 
   tool('graph_get',
     "Read this branch's design graph. Starts with a note listing changes the user (or other agents) made since your last "
-    + 'read: follow them. The outline shows the architecture map frame with the graph placed inside it, statuses, edges '
+    + 'read (in JSON: the unseenChanges field): follow them. The outline shows the architecture map frame with the graph placed inside it, statuses, edges '
     + 'and rule violations. Pass rootNodeId to read only one node and its descendants, with full descriptions.',
     {
       chatId, format,
@@ -208,12 +208,13 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     async (a) => {
       const { actor, graphId } = await graphCtx(a.chatId);
       const { graph, map, violations, unseen } = await ws.getGraph(graphId, actor);
-      const note = unseen.length > 0
+      // JSON callers get the unseen records as a field; a text banner would break JSON.parse.
+      const note = unseen.length > 0 && a.format !== 'json'
         ? `⚠ ${unseen.length} change(s) by others since your last read:\n${summarizeChanges(unseen, graph)}\n\n`
         : '';
       if (a.rootNodeId === undefined) {
         const { layout: _l, seen: _s, ...rest } = graph;
-        return note + (a.format === 'json' ? json({ ...rest, violations }) : renderOutline({ map, graph, violations }));
+        return note + (a.format === 'json' ? json({ ...rest, violations, unseenChanges: unseen }) : renderOutline({ map, graph, violations }));
       }
       const rootId = a.rootNodeId;
       if (!Object.hasOwn(graph.nodes, rootId)) throw new UserError(`Unknown node ${rootId}`);
@@ -222,7 +223,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
       const edges = Object.fromEntries(Object.entries(graph.edges).filter(([, e]) => ids.has(e.from) && ids.has(e.to)));
       const subViolations: Violation[] = violations.filter((v) => Object.hasOwn(edges, v.edgeId));
       if (a.format === 'json') {
-        return note + json({ revision: graph.revision, rootNodeId: rootId, nodes, edges, violations: subViolations });
+        return json({ revision: graph.revision, rootNodeId: rootId, nodes, edges, violations: subViolations, unseenChanges: unseen });
       }
       const sub: BranchGraph = { ...graph, nodes: { ...nodes, [rootId]: { ...nodes[rootId], parentId: null } }, edges };
       return note + renderOutline({ graph: sub, violations: subViolations, fullDescriptions: true });
