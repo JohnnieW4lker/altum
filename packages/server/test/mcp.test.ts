@@ -105,7 +105,7 @@ describe('mcp', () => {
       .toEqual({ text: 'Pass chatId or projectPath.', isError: true });
     expect((await call('architecture_apply', { projectPath: fx.repo, baseRevision: 0, ops: MAP_OPS })).text).toBe('revision 1');
     expect((await call('architecture_changes', { projectPath: fx.repo, sinceRevision: 0 })).text)
-      .toContain('rev 1 agent:mcp:anonymous: added node domain');
+      .toContain('rev 1 agent:mcp:anonymous: added node domain (layer "Domain")');
     await call('architecture_apply', { projectPath: fx.repo, baseRevision: 1, ops: [op.set('domain', { name: 'Core' })] });
     const stale = await call('architecture_apply', {
       chatId, baseRevision: 1, ops: [op.set('domain', { name: 'Kernel' })],
@@ -120,7 +120,7 @@ describe('mcp', () => {
     const graphId = (await ws.graphForChat(chatId))!.id;
     await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { name: 'Bill' })]);
     const r = (await call('graph_get', { chatId })).text;
-    expect(r).toMatch(/^⚠ 1 change\(s\) by others since your last read:\nrev 2 user: updated node invoice \(name\)\n\n/);
+    expect(r).toMatch(/^⚠ 1 change\(s\) by others since your last read:\nrev 2 user: updated node invoice \(name: Bill\)\n\n/);
     expect((await call('graph_get', { chatId })).text).not.toContain('⚠');
   });
 
@@ -130,10 +130,30 @@ describe('mcp', () => {
     const graphId = (await ws.graphForChat(chatId))!.id;
     await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { name: 'Bill' })]);
     expect(await call('graph_changes', { chatId, sinceRevision: 1 }))
-      .toEqual({ text: 'rev 2 user: updated node invoice (name)', isError: false });
+      .toEqual({ text: 'rev 2 user: updated node invoice (name: Bill)', isError: false });
     const r = (await call('graph_get', { chatId })).text;
     expect(r).not.toContain('⚠');
     expect(r).toMatch(/^Branch feat\/x · rev 2/);
+  });
+
+  it('graph_changes / architecture_changes format json returns the change records', async () => {
+    const chatId = await designed();
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { name: 'Bill' })]);
+    const g = JSON.parse((await call('graph_changes', { chatId, sinceRevision: 1, format: 'json' })).text);
+    expect(g).toMatchObject([{ revision: 2, actor: 'user', changes: [{ target: 'node', id: 'invoice', action: 'update', fields: ['name'] }] }]);
+    expect(g[0].changes[0].after.name).toBe('Bill');
+    const m = JSON.parse((await call('architecture_changes', { chatId, sinceRevision: 0, format: 'json' })).text);
+    expect(m.map((r: { revision: number }) => r.revision)).toEqual([1]);
+    expect((await call('graph_changes', { chatId, sinceRevision: 1, format: 'text' })).text).toBe('rev 2 user: updated node invoice (name: Bill)');
+  });
+
+  it('graph_get with rootNodeId prints full descriptions', async () => {
+    const chatId = await designed();
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    await ws.applyGraph(graphId, 'user', 1, [op.set('invoicing', { description: `Issues invoices ${'z'.repeat(90)}\nand credit notes` })]);
+    const o = (await call('graph_get', { chatId, rootNodeId: 'invoicing' })).text;
+    expect(o).toContain(`block Invoicing [invoicing] (proposed) — Issues invoices ${'z'.repeat(90)}\n    and credit notes`);
   });
 
   it('graph_get with rootNodeId returns just the subtree', async () => {

@@ -18,18 +18,29 @@ function firstLine(text: string): string {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-function nodeLine(doc: Doc, n: GNode, suffix = '', own = false): string {
-  const desc = firstLine(n.description);
-  return `${n.kind} ${n.name} [${n.id}] (${own ? n.status : effectiveStatus(doc, n.id)})${desc ? ` — ${desc}` : ''}${suffix}`;
+/** Node line; with `full`, the whole first description line plus the remaining lines (to be indented by the caller). */
+function nodeLines(doc: Doc, n: GNode, suffix = '', own = false, full = false): string[] {
+  const [first = '', ...rest] = full ? n.description.trim().split('\n') : [firstLine(n.description)];
+  const desc = first.trim();
+  return [`${n.kind} ${n.name} [${n.id}] (${own ? n.status : effectiveStatus(doc, n.id)})${desc ? ` — ${desc}` : ''}${suffix}`, ...rest];
 }
 
 function byName(a: GNode, b: GNode): number {
   return a.name < b.name ? -1 : a.name > b.name ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-export function renderOutline(opts: { map?: ArchitectureMap; graph?: BranchGraph; violations?: Violation[] }): string {
+export function renderOutline(opts: {
+  map?: ArchitectureMap; graph?: BranchGraph; violations?: Violation[];
+  /** Print whole descriptions (continuation lines indented under the node) instead of a truncated first line. */
+  fullDescriptions?: boolean;
+}): string {
   const { map, graph } = opts;
   const lines: string[] = [];
+  const pushNode = (pad: string, doc: Doc, n: GNode, suffix = '', own = false): void => {
+    const [head, ...rest] = nodeLines(doc, n, suffix, own, opts.fullDescriptions);
+    lines.push(`${pad}${head}`);
+    for (const l of rest) lines.push(`${pad}    ${l}`.trimEnd());
+  };
   const edges: GEdge[] = [];
 
   if (graph) {
@@ -43,7 +54,7 @@ export function renderOutline(opts: { map?: ArchitectureMap; graph?: BranchGraph
   const printGraph = (n: GNode, depth: number, seen: Set<string>) => {
     if (seen.has(n.id)) return;
     seen.add(n.id);
-    lines.push(`${'  '.repeat(depth)}${nodeLine(graph!, n)}`);
+    pushNode('  '.repeat(depth), graph!, n);
     for (const c of childrenOf(graph!, n.id).sort(byName)) printGraph(c, depth + 1, seen);
   };
 
@@ -69,10 +80,10 @@ export function renderOutline(opts: { map?: ArchitectureMap; graph?: BranchGraph
       seen.add(n.id);
       const pad = '  '.repeat(depth);
       if (graph && !hasContent.has(n.id)) {
-        lines.push(`${pad}${nodeLine(map, n, ' …', true)}`);
+        pushNode(pad, map, n, ' …', true);
         return;
       }
-      lines.push(`${pad}${nodeLine(map, n, '', true)}`);
+      pushNode(pad, map, n, '', true);
       if (n.paths?.length) lines.push(`${pad}  paths: ${n.paths.join(', ')}`);
       for (const r of n.rules ?? []) lines.push(`${pad}  rule: ${ruleText(r)}`);
       for (const c of childrenOf(map, n.id).sort(byName)) printMap(c, depth + 1);

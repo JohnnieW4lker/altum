@@ -23,6 +23,8 @@ const format = z.enum(['outline', 'json']).optional()
 const baseRevision = z.number().int().min(0)
   .describe('Revision your edit is based on (from your last read or write). Edits that clash with newer changes are rejected.');
 const sinceRevision = z.number().int().min(0).describe('Return changes made after this revision.');
+const changesFormat = z.enum(['text', 'json']).optional()
+  .describe('"text" (default): one line per change with new values. "json": the full change records (before/after).');
 const ops = z.array(opSchema).min(1).describe(
   'Ops applied atomically in order: addNode {node}, updateNode {id, set}, removeNode {id}, '
   + 'addEdge {edge}, updateEdge {id, set}, removeEdge {id}. In updateNode/updateEdge "set", null clears a field.',
@@ -184,12 +186,13 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     });
 
   tool('architecture_changes',
-    'Summarise changes to the architecture map after a revision (who changed which element and which fields).',
-    { ...projectOrChat, sinceRevision },
+    'Summarise changes to the architecture map after a revision (who changed which element, which fields and their new values).',
+    { ...projectOrChat, sinceRevision, format: changesFormat },
     async (a) => {
       const { projectId } = await projectCtx(a);
       const map = await ws.getMap(projectId);
-      return summarizeChanges(await ws.history('architecture', projectId, a.sinceRevision), map);
+      const records = await ws.history('architecture', projectId, a.sinceRevision);
+      return a.format === 'json' ? json(records) : summarizeChanges(records, map);
     });
 
   // ------------------------------------------------------------------ graph read
@@ -197,7 +200,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
   tool('graph_get',
     "Read this branch's design graph. Starts with a note listing changes the user (or other agents) made since your last "
     + 'read: follow them. The outline shows the architecture map frame with the graph placed inside it, statuses, edges '
-    + 'and rule violations. Pass rootNodeId to read only one node and its descendants.',
+    + 'and rule violations. Pass rootNodeId to read only one node and its descendants, with full descriptions.',
     {
       chatId, format,
       rootNodeId: z.string().optional().describe('Only return this node, its descendants and the edges among them.'),
@@ -222,17 +225,18 @@ export function registerTools(server: McpServer, ws: Workspace): void {
         return note + json({ revision: graph.revision, rootNodeId: rootId, nodes, edges, violations: subViolations });
       }
       const sub: BranchGraph = { ...graph, nodes: { ...nodes, [rootId]: { ...nodes[rootId], parentId: null } }, edges };
-      return note + renderOutline({ graph: sub, violations: subViolations });
+      return note + renderOutline({ graph: sub, violations: subViolations, fullDescriptions: true });
     });
 
   tool('graph_changes',
-    "Summarise changes to this branch's graph after a revision: who (user or which agent) changed which element and fields. "
-    + 'Counts as reading them: the next graph_get will not repeat them in its note.',
-    { chatId, sinceRevision },
+    "Summarise changes to this branch's graph after a revision: who (user or which agent) changed which element, which "
+    + 'fields and their new values. Counts as reading them: the next graph_get will not repeat them in its note.',
+    { chatId, sinceRevision, format: changesFormat },
     async (a) => {
       const { actor, graphId } = await graphCtx(a.chatId);
       const { graph } = await ws.getGraph(graphId);
-      const text = summarizeChanges(await ws.history('graph', graphId, a.sinceRevision), graph);
+      const records = await ws.history('graph', graphId, a.sinceRevision);
+      const text = a.format === 'json' ? json(records) : summarizeChanges(records, graph);
       await ws.markSeen('graph', graphId, actor, graph.revision);
       return text;
     });

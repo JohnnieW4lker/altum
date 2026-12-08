@@ -67,6 +67,20 @@ describe('renderOutline', () => {
     expect(out.split('\n')[0]).toBe('Branch feat/x · rev 4 · 1/3 done');
     expect(out).toContain('  class Invoice [invoice] (done)');
   });
+  it('fullDescriptions prints whole descriptions with indented continuation lines', () => {
+    const g = mkGraph([
+      { id: 'b', kind: 'block', name: 'B', description: `${'y'.repeat(100)}\nsecond line\n\nthird` },
+      { id: 'c', kind: 'class', name: 'C', parentId: 'b', description: 'one\ntwo' },
+    ]);
+    expect(renderOutline({ graph: g, fullDescriptions: true }).split('\n').slice(1)).toEqual([
+      `block B [b] (proposed) — ${'y'.repeat(100)}`,
+      '    second line',
+      '',
+      '    third',
+      '  class C [c] (proposed) — one',
+      '      two',
+    ]);
+  });
   it('truncates long descriptions and renders other rules', () => {
     const m = mkMap([{ id: 'a', kind: 'layer', name: 'A', description: 'x'.repeat(100), rules: [
       { type: 'may-depend-only-on', targets: ['b', 'c'] }, { type: 'note', text: 'hi' }, { type: 'placement', pattern: '*.ts' },
