@@ -38,8 +38,25 @@ describe('http', () => {
     expect(r.statusCode).toBe(200);
     expect(r.json().revision).toBe(1);
     const g = (await app.inject(`/api/graphs/${graphId}`)).json();
-    expect(Object.keys(g).sort()).toEqual(['graph', 'map', 'violations']);
+    expect(Object.keys(g).sort()).toEqual(['graph', 'map', 'previousSeen', 'unseen', 'violations']);
     expect(g.graph.nodes.a.name).toBe('A');
+  });
+
+  it('GET graph peeks at unseen changes without marking them seen; POST seen marks', async () => {
+    const { chat } = await ws.startChat({ path: fx.repo, title: 'a', client: 'codex' });
+    await ws.applyGraph(graphId, `agent:codex:${chat.id}`, 0, addA.ops as never);
+    await post(`/api/graphs/${graphId}/ops`, { baseRevision: 1, ops: [{ op: 'updateNode', id: 'a', set: { name: 'Mine' } }] });
+    for (let i = 0; i < 2; i++) {
+      const g = (await app.inject(`/api/graphs/${graphId}`)).json();
+      expect(g.previousSeen).toBe(0);
+      expect(g.unseen.map((r: { revision: number; actor: string }) => [r.revision, r.actor]))
+        .toEqual([[1, `agent:codex:${chat.id}`]]);
+      expect(g.graph.seen.user).toBeUndefined();
+    }
+    expect((await post(`/api/graph/${graphId}/seen`, { revision: 2 })).statusCode).toBe(200);
+    const g = (await app.inject(`/api/graphs/${graphId}`)).json();
+    expect(g.previousSeen).toBe(2);
+    expect(g.unseen).toEqual([]);
   });
 
   it('bad op body -> 400 with zod message; null on non-clearable field rejected', async () => {

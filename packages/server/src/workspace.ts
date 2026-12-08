@@ -213,23 +213,28 @@ export class Workspace {
     }
   }
 
-  async getGraph(graphId: string, actor?: Actor): Promise<{
-    graph: BranchGraph; map: ArchitectureMap; violations: Violation[]; unseen: ChangeRecord[];
+  /**
+   * Read a graph. With `actor`, also returns the changes by others since the actor's last read (`previousSeen`)
+   * and marks the graph seen for the actor, unless `peek` is set.
+   */
+  async getGraph(graphId: string, actor?: Actor, opts: { peek?: boolean } = {}): Promise<{
+    graph: BranchGraph; map: ArchitectureMap; violations: Violation[]; unseen: ChangeRecord[]; previousSeen: number;
   }> {
     await this.store.graphProject(graphId);
     return this.mutex.run(lockKey('graph', graphId), async () => {
       const graph = await this.store.loadGraph(graphId);
       const { map } = await this.store.loadMap(graph.projectId);
       let unseen: ChangeRecord[] = [];
+      let previousSeen = 0;
       if (actor !== undefined) {
-        const since = graph.seen[actor] ?? 0;
-        unseen = (await this.store.readHistory(graph, since)).filter((r) => r.actor !== actor);
-        if (graph.seen[actor] !== graph.revision) {
+        previousSeen = graph.seen[actor] ?? 0;
+        unseen = (await this.store.readHistory(graph, previousSeen)).filter((r) => r.actor !== actor);
+        if (!opts.peek && graph.seen[actor] !== graph.revision) {
           graph.seen[actor] = graph.revision;
           await this.store.saveDoc(graph);
         }
       }
-      return { graph, map, violations: ruleViolations(graph, map), unseen };
+      return { graph, map, violations: ruleViolations(graph, map), unseen, previousSeen };
     });
   }
 

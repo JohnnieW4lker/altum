@@ -36,10 +36,8 @@ export function registerRest(app: FastifyInstance, ws: Workspace, version: strin
     return noBody(reply);
   });
 
-  app.get('/api/graphs/:gid', async (req) => {
-    const { graph, map, violations } = await ws.getGraph(p(req).gid, 'user');
-    return { graph, map, violations };
-  });
+  // Read-only: the UI marks changes seen explicitly via POST /api/graph/:id/seen.
+  app.get('/api/graphs/:gid', (req) => ws.getGraph(p(req).gid, 'user', { peek: true }));
   app.post('/api/graphs/:gid/ops', (req) => {
     const b = parse(writeBodySchema, req.body);
     return ws.applyGraph(p(req).gid, 'user', b.baseRevision, b.ops as Op[]);
