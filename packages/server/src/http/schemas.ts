@@ -3,7 +3,7 @@ import { CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS } from '@altum/core';
 
 const nodeKind = z.enum([...SYSTEM_KINDS, ...CLASS_KINDS, 'block']);
 const edgeKind = z.enum(EDGE_KINDS);
-const status = z.enum(STATUSES);
+export const status = z.enum(STATUSES);
 const str = z.string();
 
 const details = z.object({
@@ -19,7 +19,7 @@ const rule = z.discriminatedUnion('type', [
   z.object({ type: z.literal('note'), text: str }).strict(),
 ]);
 
-const nodeInput = z.object({
+export const nodeInput = z.object({
   id: str, kind: nodeKind, name: str,
   description: str.optional(), parentId: z.union([str, z.null()]).optional(), status: status.optional(),
   tags: z.array(str).optional(), details: details.optional(), codeRef: str.optional(),
@@ -34,7 +34,7 @@ const nodePatch = z.object({
   paths: z.array(str).nullable().optional(), rules: z.array(rule).nullable().optional(),
 }).strict();
 
-const edgeInput = z.object({
+export const edgeInput = z.object({
   id: str.optional(), from: str, to: str, kind: edgeKind, label: str.optional(), status: status.optional(),
 }).strict();
 

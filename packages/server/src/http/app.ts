@@ -1,12 +1,14 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { ZodError } from 'zod';
 import { CorruptFileError, UserError } from '../errors.js';
 import type { Workspace } from '../workspace.js';
+import { createMcpServer } from '../mcp/server.js';
 import { registerRest } from './rest.js';
 import { registerWs } from './ws.js';
 
@@ -56,6 +58,25 @@ export async function buildApp(
 
   registerRest(app, ws, version);
   registerWs(app, ws);
+
+  // MCP, stateless Streamable HTTP: a fresh server + transport per request (behind the Host/Origin guard above).
+  app.post('/mcp', async (req, reply) => {
+    const server = createMcpServer(ws);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    reply.raw.on('close', () => { void transport.close(); void server.close(); });
+    await server.connect(transport);
+    reply.hijack();
+    try {
+      await transport.handleRequest(req.raw, reply.raw, req.body);
+    } catch (err) {
+      req.log.error({ err }, 'mcp request failed');
+      if (!reply.raw.headersSent) reply.raw.writeHead(500, { 'content-type': 'application/json' });
+      reply.raw.end(JSON.stringify({ error: 'Internal error' }));
+    }
+  });
+  const methodNotAllowed = (_req: unknown, reply: FastifyReply) => reply.status(405).send({ error: 'Method not allowed' });
+  app.get('/mcp', methodNotAllowed);
+  app.delete('/mcp', methodNotAllowed);
 
   const dist = opts.webDist;
   if (dist !== undefined && fs.existsSync(path.join(dist, 'index.html'))) {
