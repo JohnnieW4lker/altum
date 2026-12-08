@@ -36,7 +36,8 @@ function plan<T>(fn: () => T): T {
 
 function opUserError(e: OpError): UserError {
   const line = (msg: string, i?: number) => (i === undefined ? msg : `op #${i}: ${msg}`);
-  const lines = e.issues.length > 0 ? e.issues.map((x) => line(x.message, x.opIndex)) : [line(e.message, e.opIndex)];
+  // op-level failures already carry their `op #i (kind):` prefix in the message
+  const lines = e.issues.length > 0 ? e.issues.map((x) => line(x.message, x.opIndex)) : [e.message];
   return new UserError(lines.join('\n'));
 }
 

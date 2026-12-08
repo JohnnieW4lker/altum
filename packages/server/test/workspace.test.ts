@@ -120,7 +120,21 @@ describe('graphs', () => {
       .toBe('baseRevision 5 is ahead of current revision 0');
     const e = await reject(ws.applyGraph(graph.id, 'user', 0, [op.set('ghost', { name: 'x' })]));
     expect(e).toBeInstanceOf(UserError);
-    expect(e.message).toBe("op #0: op 0 (updateNode): node 'ghost' not found");
+    expect(e.message).toBe("op #0 (updateNode): node 'ghost' not found");
+  });
+
+  it('removing a map node leaves graphs writable; dangling arch refs become warnings', async () => {
+    const { graph, chat } = await setup();
+    const pid = chat.projectId;
+    await ws.applyMap(pid, 'user', 0, [op.add({ id: 'dom', kind: 'layer', name: 'Domain' })]);
+    await ws.applyGraph(graph.id, 'user', 0, [
+      op.add({ id: 'inv', kind: 'class', name: 'Invoice', parentId: 'arch:dom' }),
+      op.add({ id: 'other', kind: 'module', name: 'Other' }),
+    ]);
+    await ws.applyMap(pid, 'user', 1, [{ op: 'removeNode', id: 'dom' }]);
+    const r = await ws.applyGraph(graph.id, 'user', 1, [op.set('other', { description: 'x' })]);
+    expect(r.revision).toBe(2);
+    expect(r.warnings.map((w) => w.message)).toContain("node 'inv' references unknown architecture node 'arch:dom'");
   });
 
   it('applyGraph adds acting chat to chatIds', async () => {

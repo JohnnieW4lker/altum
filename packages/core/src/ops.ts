@@ -53,7 +53,7 @@ export function applyOps<D extends Doc>(
   const has = (o: object, id: string) => Object.hasOwn(o, id);
 
   ops.forEach((op, i) => {
-    const fail = (msg: string): never => { throw new OpError(`op ${i} (${op.op}): ${msg}`, i); };
+    const fail = (msg: string): never => { throw new OpError(`op #${i} (${op.op}): ${msg}`, i); };
     switch (op.op) {
       case 'addNode': {
         const input: NodeInput = op.node;

@@ -12,9 +12,27 @@ describe('validateDoc', () => {
     expect(errors(validateDoc(g, map))).toEqual([]);
   });
 
-  it('rejects unknown arch ref', () => {
+  it('warns (not errors) on unknown arch ref, so map removals never brick graphs', () => {
     const g = mkGraph([{ id: 'x', kind: 'class', name: 'X', parentId: 'arch:nope' }]);
-    expect(validateDoc(g, mkMap([]))[0]).toMatchObject({ level: 'error', elementId: 'x' });
+    expect(validateDoc(g, mkMap([]))).toEqual([
+      { level: 'warning', message: "node 'x' references unknown architecture node 'arch:nope'", elementId: 'x' },
+    ]);
+  });
+
+  it('treats prototype keys as missing ids', () => {
+    const g = mkGraph([
+      { id: 'a', kind: 'block', name: 'A', parentId: 'constructor' },
+      { id: 'b', kind: 'block', name: 'B', parentId: 'arch:toString' },
+    ], [{ from: 'a', to: 'hasOwnProperty', kind: 'calls' }, { from: 'a', to: 'arch:constructor', kind: 'calls' }]);
+    const is = validateDoc(g, mkMap([]));
+    expect(errors(is).map(e => e.message)).toEqual([
+      "node 'a' has missing parent 'constructor'",
+      "edge 'e1' endpoint 'hasOwnProperty' does not exist",
+    ]);
+    expect(warnings(is).map(e => e.message)).toEqual([
+      "node 'b' references unknown architecture node 'arch:toString'",
+      "edge 'e2' references unknown architecture node 'arch:constructor'",
+    ]);
   });
 
   it('rejects parent cycle', () => {
@@ -84,11 +102,15 @@ describe('validateDoc', () => {
     expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'e1' }]);
   });
 
-  it('rejects arch edge endpoint in a map and unknown arch endpoint in a graph', () => {
+  it('rejects arch edge endpoint in a map; warns on unknown arch endpoint in a graph', () => {
     const map = mkMap([{ id: 's', kind: 'system', name: 'S' }], [{ from: 's', to: 'arch:x', kind: 'calls' }]);
     expect(errors(validateDoc(map)).map(e => e.elementId)).toEqual(['e1']);
     const g = mkGraph([{ id: 'a', kind: 'block', name: 'A' }], [{ from: 'a', to: 'arch:nope', kind: 'calls' }]);
-    expect(errors(validateDoc(g, mkMap([]))).map(e => e.elementId)).toEqual(['e1']);
+    const is = validateDoc(g, mkMap([]));
+    expect(errors(is)).toEqual([]);
+    expect(warnings(is)).toEqual([
+      { level: 'warning', message: "edge 'e1' references unknown architecture node 'arch:nope'", elementId: 'e1' },
+    ]);
   });
 
   it('rejects unknown kind, edge kind and status', () => {

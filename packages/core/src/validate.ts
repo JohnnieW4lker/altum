@@ -27,7 +27,11 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
   const isMap = doc.type === 'architecture';
   const nodes = doc.nodes;
 
-  const archRefKind = (ref: string): NodeKind | undefined => archMap?.nodes[ref.slice(ARCH_PREFIX.length)]?.kind;
+  const has = (o: object, id: string): boolean => Object.hasOwn(o, id);
+  const archRefKind = (ref: string): NodeKind | undefined => {
+    const id = ref.slice(ARCH_PREFIX.length);
+    return archMap && has(archMap.nodes, id) ? archMap.nodes[id].kind : undefined;
+  };
 
   for (const n of Object.values(nodes)) {
     if (!isKnownKind(n.kind)) err(`node '${n.id}' has unknown kind '${n.kind}'`, n.id);
@@ -49,10 +53,11 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
       if (isMap) return err(`node '${n.id}' has arch reference '${pid}', not allowed inside the architecture map`, n.id);
       if (archMap) {
         parentKind = archRefKind(pid);
-        if (!parentKind) return err(`node '${n.id}' references unknown architecture node '${pid}'`, n.id);
+        // warning, not error: removing a map node must not make every later write to the graph fail
+        if (!parentKind) return warn(`node '${n.id}' references unknown architecture node '${pid}'`, n.id);
       }
     } else {
-      const parent = nodes[pid];
+      const parent = has(nodes, pid) ? nodes[pid] : undefined;
       if (!parent) return err(`node '${n.id}' has missing parent '${pid}'`, n.id);
       parentKind = parent.kind;
       const cycle = findCycle(n.id);
@@ -70,8 +75,8 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
   function findCycle(start: string): string[] | undefined {
     const path = [start];
     const visited = new Set(path);
-    let cur = nodes[start]?.parentId;
-    while (cur && !cur.startsWith(ARCH_PREFIX) && nodes[cur]) {
+    let cur = has(nodes, start) ? nodes[start].parentId : null;
+    while (cur && !cur.startsWith(ARCH_PREFIX) && has(nodes, cur)) {
       path.push(cur);
       if (cur === start) return path;
       if (visited.has(cur)) return undefined; // cycle not involving start; reported on its own members
@@ -87,10 +92,10 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
     for (const end of [e.from, e.to]) {
       if (end.startsWith(ARCH_PREFIX)) {
         if (isMap) err(`edge '${e.id}' has arch reference '${end}', not allowed inside the architecture map`, e.id);
-        else if (archMap && !archMap.nodes[end.slice(ARCH_PREFIX.length)]) {
-          err(`edge '${e.id}' references unknown architecture node '${end}'`, e.id);
+        else if (archMap && !has(archMap.nodes, end.slice(ARCH_PREFIX.length))) {
+          warn(`edge '${e.id}' references unknown architecture node '${end}'`, e.id);
         }
-      } else if (!nodes[end]) {
+      } else if (!has(nodes, end)) {
         err(`edge '${e.id}' endpoint '${end}' does not exist`, e.id);
       }
     }
