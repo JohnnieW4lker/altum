@@ -57,7 +57,7 @@ async function main(): Promise<void> {
     }
     case 'status': {
       const info = await readDaemonInfo();
-      console.log(info ? `running on http://127.0.0.1:${info.port} (pid ${info.pid})` : 'not running');
+      console.log(info?.alive ? `running on http://127.0.0.1:${info.port} (pid ${info.pid})` : info ? `not responding (pid ${info.pid})` : 'not running');
       return;
     }
     case 'open': {

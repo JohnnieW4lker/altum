@@ -71,15 +71,16 @@ export async function readDaemonInfo(
   } catch {
     return undefined;
   }
-  let alive = false;
   try {
     process.kill(info.pid, 0);
-    alive = (await probeHealth(info.port))?.name === 'altum';
-  } catch { /* not running */ }
-  if (!alive) {
-    fs.rmSync(file, { force: true });
-    return undefined;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EPERM') {
+      fs.rmSync(file, { force: true }); // ESRCH: process is gone, file is stale
+      return undefined;
+    }
   }
+  // pid exists: never delete the file, even if the daemon is slow or not answering.
+  const alive = (await probeHealth(info.port))?.name === 'altum';
   return { pid: info.pid, port: info.port, alive };
 }
 
@@ -91,18 +92,20 @@ function cliPath(): string {
 
 export async function ensureDaemon(opts: { port: number }): Promise<{ port: number }> {
   const running = await readDaemonInfo();
-  if (running) return { port: running.port };
-  const child = spawn(
-    process.execPath,
-    [...process.execArgv, cliPath(), 'start', '--port', String(opts.port)],
-    { detached: true, stdio: 'ignore', env: process.env },
-  );
-  child.unref();
+  if (running?.alive) return { port: running.port };
+  if (!running) {
+    const child = spawn(
+      process.execPath,
+      [...process.execArgv, cliPath(), 'start', '--port', String(opts.port)],
+      { detached: true, stdio: 'ignore', env: process.env },
+    );
+    child.unref();
+  } // else: a daemon process exists but is not answering yet; wait for it instead of spawning a second one
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 100));
     const info = await readDaemonInfo();
-    if (info) return { port: info.port };
+    if (info?.alive) return { port: info.port };
   }
   throw new UserError('Could not start Altum daemon. Run: altum start');
 }

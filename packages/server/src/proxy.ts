@@ -21,17 +21,25 @@ export async function runStdioProxy(target: URL): Promise<void> {
     client = new Client({ name: 'altum-proxy', version: '0.1.0' });
     await client.connect(new StreamableHTTPClientTransport(target));
   };
-  // Remote failures: retry once after re-ensuring the daemon; protocol errors from the remote pass through.
-  const forward = async <T>(call: (c: Client) => Promise<T>): Promise<T> => {
+  // Retry once after re-ensuring the daemon. Non-idempotent calls (tools/call) are retried only when the
+  // request provably never reached the daemon (connection refused); read-only requests retry on any transport error.
+  const neverReached = (err: unknown): boolean => {
+    const code = (err as { cause?: { code?: string } }).cause?.code;
+    return code === 'ECONNREFUSED';
+  };
+  const isProtocolError = (err: unknown): boolean =>
+    err instanceof McpError && err.code !== ErrorCode.ConnectionClosed && err.code !== ErrorCode.RequestTimeout;
+  const forward = async <T>(call: (c: Client) => Promise<T>, idempotent: boolean): Promise<T> => {
     try {
       return await call(client);
     } catch (err) {
-      if (err instanceof McpError && err.code !== ErrorCode.ConnectionClosed && err.code !== ErrorCode.RequestTimeout) throw err;
+      if (isProtocolError(err)) throw err;
+      if (!idempotent && !neverReached(err)) throw err;
       try {
         await reconnect();
         return await call(client);
       } catch (err2) {
-        if (err2 instanceof McpError && err2.code !== ErrorCode.ConnectionClosed) throw err2;
+        if (isProtocolError(err2)) throw err2;
         process.stderr.write(`altum proxy: ${String(err2)}\n`);
         throw new McpError(ErrorCode.InternalError, UNREACHABLE);
       }
@@ -43,13 +51,13 @@ export async function runStdioProxy(target: URL): Promise<void> {
     { capabilities: { tools: {}, prompts: {} }, instructions: client.getInstructions() },
   );
   server.setRequestHandler(ListToolsRequestSchema, (req) =>
-    forward((c) => c.request({ method: 'tools/list', params: req.params }, ListToolsResultSchema)));
+    forward((c) => c.request({ method: 'tools/list', params: req.params }, ListToolsResultSchema), true));
   server.setRequestHandler(CallToolRequestSchema, (req) =>
-    forward((c) => c.request({ method: 'tools/call', params: req.params }, CallToolResultSchema)));
+    forward((c) => c.request({ method: 'tools/call', params: req.params }, CallToolResultSchema), false));
   server.setRequestHandler(ListPromptsRequestSchema, (req) =>
-    forward((c) => c.request({ method: 'prompts/list', params: req.params }, ListPromptsResultSchema)));
+    forward((c) => c.request({ method: 'prompts/list', params: req.params }, ListPromptsResultSchema), true));
   server.setRequestHandler(GetPromptRequestSchema, (req) =>
-    forward((c) => c.request({ method: 'prompts/get', params: req.params }, GetPromptResultSchema)));
+    forward((c) => c.request({ method: 'prompts/get', params: req.params }, GetPromptResultSchema), true));
 
   const done = new Promise<void>((resolve) => { server.onclose = resolve; });
   await server.connect(new StdioServerTransport());

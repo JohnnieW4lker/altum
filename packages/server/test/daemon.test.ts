@@ -34,6 +34,17 @@ describe('daemon', () => {
     expect(fs.existsSync(daemonFile(home))).toBe(false);
   });
 
+  it('keeps daemon.json when the pid is alive but health does not answer', async () => {
+    const home = mkHome();
+    const srv = http.createServer((_q, r) => r.end('nope'));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    cleanups.push(() => new Promise((r) => srv.close(() => r())));
+    const port = (srv.address() as { port: number }).port;
+    fs.writeFileSync(daemonFile(home), JSON.stringify({ pid: process.pid, port, version: 'x', startedAt: 'x' }));
+    expect(await readDaemonInfo(home)).toEqual({ pid: process.pid, port, alive: false });
+    expect(fs.existsSync(daemonFile(home))).toBe(true);
+  });
+
   it('reports a foreign program on the port', async () => {
     const srv = http.createServer((_q, r) => r.end('hi'));
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
