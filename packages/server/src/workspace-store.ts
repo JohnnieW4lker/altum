@@ -13,6 +13,7 @@ export interface Chat {
 
 const CHAT_ID = /^c_[a-z0-9]+$/;
 const GRAPH_ID = /^g_[a-z0-9]+$/;
+let tmpCounter = 0;
 const SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
 export const unknownChat = (id: string) =>
@@ -158,10 +159,23 @@ export class WorkspaceStore {
       await writeJsonAtomic(this.mapFile(doc.projectId), doc);
     }
   }
-  appendHistory(doc: Doc, rec: ChangeRecord): Promise<void> {
-    return appendHistory(this.historyFile(doc), rec);
+  /**
+   * History is appended before the doc is saved, so records newer than the saved doc are orphans of
+   * an interrupted write. They are dropped from the file before appending `rec` (revision doc.revision + 1).
+   */
+  async appendHistory(rec: ChangeRecord, doc: Doc): Promise<void> {
+    const file = this.historyFile(doc);
+    const all = await readHistory(file);
+    if (all.some((r) => r.revision >= rec.revision)) {
+      const kept = all.filter((r) => r.revision < rec.revision);
+      const tmp = `${file}.${process.pid}.${tmpCounter++}.tmp`;
+      await fs.writeFile(tmp, kept.map((r) => JSON.stringify(r) + '\n').join(''));
+      await fs.rename(tmp, file);
+    }
+    await appendHistory(file, rec);
   }
-  readHistory(doc: Doc, sinceRevision?: number): Promise<ChangeRecord[]> {
-    return readHistory(this.historyFile(doc), sinceRevision);
+  /** Records up to the saved doc's revision (orphans of interrupted writes are ignored). */
+  async readHistory(doc: Doc, sinceRevision?: number): Promise<ChangeRecord[]> {
+    return (await readHistory(this.historyFile(doc), sinceRevision)).filter((r) => r.revision <= doc.revision);
   }
 }

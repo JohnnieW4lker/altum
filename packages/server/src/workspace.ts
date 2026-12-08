@@ -267,8 +267,13 @@ export class Workspace {
         // compute both before writing either, so a failure leaves both docs untouched
         const m = await this.prepare(map, actor, map.revision, mapOps);
         const g = await this.prepare(graph, actor, graph.revision, graphOps, m.doc);
-        await this.persist(m.doc, m.record);
-        await this.persist(g.doc, g.record);
+        // both records first: an interrupted promote leaves only orphan records, never a half-applied doc pair
+        await this.store.appendHistory(m.record, map);
+        await this.store.appendHistory(g.record, graph);
+        await this.store.saveDoc(m.doc);
+        await this.store.saveDoc(g.doc);
+        this.emitChanged(m.doc, actor);
+        this.emitChanged(g.doc, actor);
         return {
           graph: { revision: g.doc.revision, warnings: g.warnings, violations: ruleViolations(g.doc, m.doc) },
           map: { revision: m.doc.revision, warnings: m.warnings, violations: [] },
@@ -374,9 +379,10 @@ export class Workspace {
     }
   }
 
+  /** History before doc: a crash in between leaves an orphan record (ignored), never an unrecorded revision. */
   private async persist(doc: Doc, record: ChangeRecord): Promise<void> {
+    await this.store.appendHistory(record, doc);
     await this.store.saveDoc(doc);
-    await this.store.appendHistory(doc, record);
     this.emitChanged(doc, record.actor);
   }
 

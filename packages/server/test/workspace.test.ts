@@ -225,6 +225,68 @@ describe('graphs', () => {
     expect((await ws.listProjects())[0]!.graphs.map((g) => g.id)).toEqual([other.id]);
   });
 
+  it('doc save failing after history append: doc unchanged, orphan ignored, retry clean', async () => {
+    const { graph } = await setup();
+    await ws.applyGraph(graph.id, 'user', 0, [op.add({ id: 'a', kind: 'module', name: 'A' })]);
+    const store = (ws as unknown as { store: { saveDoc: (d: unknown) => Promise<void> } }).store;
+    const real = store.saveDoc.bind(store);
+    store.saveDoc = async () => { throw new Error('disk full'); };
+    await expect(ws.applyGraph(graph.id, 'user', 1, [op.set('a', { name: 'B' })])).rejects.toThrow('disk full');
+    store.saveDoc = real;
+    const g = (await ws.getGraph(graph.id)).graph;
+    expect(g.revision).toBe(1);
+    expect(g.nodes.a!.name).toBe('A');
+    expect((await ws.history('graph', graph.id)).map((r) => r.revision)).toEqual([1]);
+    // a stale same-field write is not falsely rejected by the orphan record
+    const r = await ws.applyGraph(graph.id, 'user', 1, [op.set('a', { name: 'C' })]);
+    expect(r.revision).toBe(2);
+    const file = path.join(fx.home, 'projects', graph.projectId, 'graphs', graph.id, 'history.jsonl');
+    const revs = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l).revision);
+    expect(revs).toEqual([1, 2]);
+    expect((await ws.history('graph', graph.id))[1]!.changes[0]!.after).toMatchObject({ name: 'C' });
+  });
+
+  it('history append failing: doc stays at old revision', async () => {
+    const { graph } = await setup();
+    await ws.applyGraph(graph.id, 'user', 0, [op.add({ id: 'a', kind: 'module', name: 'A' })]);
+    const store = (ws as unknown as { store: { appendHistory: (...a: unknown[]) => Promise<void> } }).store;
+    const real = store.appendHistory.bind(store);
+    store.appendHistory = async () => { throw new Error('io'); };
+    await expect(ws.applyGraph(graph.id, 'user', 1, [op.set('a', { name: 'B' })])).rejects.toThrow('io');
+    store.appendHistory = real;
+    expect((await ws.getGraph(graph.id)).graph.revision).toBe(1);
+    expect((await ws.applyGraph(graph.id, 'user', 1, [op.set('a', { name: 'C' })])).revision).toBe(2);
+  });
+
+  it('orphan record left on disk by a crash is replaced, not duplicated', async () => {
+    const { graph } = await setup();
+    await ws.applyGraph(graph.id, 'user', 0, [op.add({ id: 'a', kind: 'module', name: 'A' })]);
+    const file = path.join(fx.home, 'projects', graph.projectId, 'graphs', graph.id, 'history.jsonl');
+    const orphan = { revision: 2, actor: 'user', at: new Date().toISOString(), changes: [{ target: 'node', id: 'a', action: 'update', fields: ['status'] }] };
+    fs.appendFileSync(file, JSON.stringify(orphan) + '\n');
+    expect((await ws.history('graph', graph.id)).map((r) => r.revision)).toEqual([1]);
+    expect((await ws.applyGraph(graph.id, 'user', 1, [op.set('a', { status: 'approved' })])).revision).toBe(2);
+    const revs = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l).revision);
+    expect(revs).toEqual([1, 2]);
+  });
+
+  it('promote interrupted before docs are saved leaves both docs untouched; retry works', async () => {
+    const { graph } = await setup();
+    await ws.applyGraph(graph.id, 'user', 0, [op.add({ id: 'billing', kind: 'module', name: 'Billing' })]);
+    const store = (ws as unknown as { store: { saveDoc: (d: unknown) => Promise<void> } }).store;
+    const real = store.saveDoc.bind(store);
+    store.saveDoc = async () => { throw new Error('crash'); };
+    await expect(ws.promote(graph.id, 'user', ['billing'])).rejects.toThrow('crash');
+    store.saveDoc = real;
+    const before = await ws.getGraph(graph.id);
+    expect(before.graph.revision).toBe(1);
+    expect(Object.hasOwn(before.map.nodes, 'billing')).toBe(false);
+    const r = await ws.promote(graph.id, 'user', ['billing']);
+    expect([r.graph.revision, r.map.revision]).toEqual([2, 1]);
+    expect((await ws.history('architecture', graph.projectId)).map((x) => x.revision)).toEqual([1]);
+    expect((await ws.history('graph', graph.id)).map((x) => x.revision)).toEqual([1, 2]);
+  });
+
   it('fresh Workspace finds chats and graphs by id from disk', async () => {
     const { chat, graph } = await setup();
     const ws2 = new Workspace({ home: fx.home });
