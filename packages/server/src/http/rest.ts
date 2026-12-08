@@ -1,0 +1,75 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { DocType, Op } from '@altum/core';
+import type { z } from 'zod';
+import type { Workspace } from '../workspace.js';
+import {
+  deleteBodySchema, layoutBodySchema, promoteBodySchema, seenBodySchema, stateBodySchema, styleBodySchema, writeBodySchema,
+} from './schemas.js';
+
+type Params = Record<string, string>;
+type Query = Record<string, string | undefined>;
+
+const parse = <S extends z.ZodType>(schema: S, body: unknown): z.infer<S> => schema.parse(body ?? {});
+
+function revisionParam(v: string): number {
+  return /^\d+$/.test(v) ? Number(v) : NaN; // NaN is rejected by Workspace (not an integer)
+}
+
+export function registerRest(app: FastifyInstance, ws: Workspace, version: string): void {
+  const docRoute = '/api/:docType(graph|architecture)/:id';
+  const dt = (req: FastifyRequest) => (req.params as Params).docType as DocType;
+  const p = (req: FastifyRequest) => req.params as Params;
+  const q = (req: FastifyRequest) => req.query as Query;
+  const noBody = (reply: FastifyReply) => reply.send({});
+
+  app.get('/api/health', async () => ({ ok: true, name: 'altum', version, pid: process.pid }));
+  app.get('/api/projects', () => ws.listProjects());
+  app.get('/api/chats', (req) => ws.listChats(q(req).project));
+
+  app.get('/api/projects/:pid/architecture', (req) => ws.getMap(p(req).pid));
+  app.post('/api/projects/:pid/architecture/ops', (req) => {
+    const b = parse(writeBodySchema, req.body);
+    return ws.applyMap(p(req).pid, 'user', b.baseRevision, b.ops as Op[]);
+  });
+  app.put('/api/projects/:pid/architecture/style', async (req, reply) => {
+    await ws.setMapStyle(p(req).pid, 'user', parse(styleBodySchema, req.body));
+    return noBody(reply);
+  });
+
+  app.get('/api/graphs/:gid', async (req) => {
+    const { graph, map, violations } = await ws.getGraph(p(req).gid, 'user');
+    return { graph, map, violations };
+  });
+  app.post('/api/graphs/:gid/ops', (req) => {
+    const b = parse(writeBodySchema, req.body);
+    return ws.applyGraph(p(req).gid, 'user', b.baseRevision, b.ops as Op[]);
+  });
+  app.post('/api/graphs/:gid/delete', (req) => {
+    const b = parse(deleteBodySchema, req.body);
+    return ws.deleteInGraph(p(req).gid, 'user', b.baseRevision, b.ids, b.childMode);
+  });
+  app.post('/api/graphs/:gid/promote', async (req) => {
+    const b = parse(promoteBodySchema, req.body);
+    await ws.promote(p(req).gid, 'user', b.nodeIds);
+    const { graph, map } = await ws.getGraph(p(req).gid);
+    return { graph, map };
+  });
+  app.post('/api/graphs/:gid/state', async (req, reply) => {
+    await ws.setGraphState(p(req).gid, parse(stateBodySchema, req.body).state);
+    return noBody(reply);
+  });
+
+  app.get(`${docRoute}/history`, (req) => {
+    const since = q(req).since;
+    return ws.history(dt(req), p(req).id, since === undefined ? undefined : revisionParam(since));
+  });
+  app.get(`${docRoute}/at/:rev`, (req) => ws.docAt(dt(req), p(req).id, revisionParam(p(req).rev)));
+  app.put(`${docRoute}/layout/:view`, async (req, reply) => {
+    await ws.setLayout(dt(req), p(req).id, p(req).view, parse(layoutBodySchema, req.body));
+    return noBody(reply);
+  });
+  app.post(`${docRoute}/seen`, async (req, reply) => {
+    await ws.markSeen(dt(req), p(req).id, 'user', parse(seenBodySchema, req.body).revision);
+    return noBody(reply);
+  });
+}

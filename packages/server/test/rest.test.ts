@@ -1,0 +1,112 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import type { FastifyInstance } from 'fastify';
+import { Workspace } from '../src/workspace.js';
+import { buildApp } from '../src/http/app.js';
+import { opSchema } from '../src/http/schemas.js';
+import { makeFixture } from './fixtures.js';
+
+let fx: ReturnType<typeof makeFixture>;
+let ws: Workspace;
+let app: FastifyInstance;
+let graphId: string;
+
+beforeEach(async () => {
+  fx = makeFixture();
+  ws = new Workspace({ home: fx.home });
+  app = await buildApp(ws);
+  const { chat } = await ws.startChat({ path: fx.repo, title: 't', client: 'test' });
+  graphId = (await ws.createGraph(chat.id, { title: 'g' })).id;
+});
+afterEach(async () => { await app.close(); fx.cleanup(); });
+
+const addA = { baseRevision: 0, ops: [{ op: 'addNode', node: { id: 'a', kind: 'class', name: 'A' } }] };
+const post = (url: string, payload: unknown) => app.inject({ method: 'POST', url, payload: payload as object });
+
+describe('http', () => {
+  it('health', async () => {
+    const r = await app.inject('/api/health');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ ok: true, name: 'altum', version: '0.1.0', pid: process.pid });
+  });
+
+  it('applies ops and returns the revision; graph get returns graph/map/violations', async () => {
+    const r = await post(`/api/graphs/${graphId}/ops`, addA);
+    expect(r.statusCode).toBe(200);
+    expect(r.json().revision).toBe(1);
+    const g = (await app.inject(`/api/graphs/${graphId}`)).json();
+    expect(Object.keys(g).sort()).toEqual(['graph', 'map', 'violations']);
+    expect(g.graph.nodes.a.name).toBe('A');
+  });
+
+  it('bad op body -> 400 with zod message; null on non-clearable field rejected', async () => {
+    const r = await post(`/api/graphs/${graphId}/ops`, { baseRevision: 0, ops: [{ op: 'addNode', node: { id: 'a', kind: 'nope', name: 'A' } }] });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('kind');
+    const bad = { op: 'updateNode', id: 'a', set: { name: null } };
+    expect(opSchema.safeParse(bad).success).toBe(false);
+    expect(opSchema.safeParse({ op: 'updateNode', id: 'a', set: { codeRef: null, parentId: null } }).success).toBe(true);
+    expect(opSchema.safeParse({ op: 'updateNode', id: 'a', set: { bogus: 1 } }).success).toBe(false);
+  });
+
+  it('stale same-field write -> 400 with conflict text', async () => {
+    await post(`/api/graphs/${graphId}/ops`, addA);
+    const upd = (name: string) => ({ baseRevision: 1, ops: [{ op: 'updateNode', id: 'a', set: { name } }] });
+    expect((await post(`/api/graphs/${graphId}/ops`, upd('B'))).statusCode).toBe(200);
+    const r = await post(`/api/graphs/${graphId}/ops`, upd('C'));
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('Current revision is 2');
+  });
+
+  it('unknown ids -> 404; unexpected -> 400/404 not 500', async () => {
+    expect((await app.inject('/api/graphs/nope')).statusCode).toBe(404);
+    expect((await app.inject('/api/projects/nope/architecture')).statusCode).toBe(404);
+  });
+
+  it('history, at, seen, delete, state', async () => {
+    await post(`/api/graphs/${graphId}/ops`, addA);
+    expect((await app.inject(`/api/graph/${graphId}/history?since=0`)).json()).toHaveLength(1);
+    expect((await app.inject(`/api/graph/${graphId}/at/0`)).json().nodes).toEqual({});
+    expect((await app.inject(`/api/graph/${graphId}/at/9`)).statusCode).toBe(400);
+    expect((await post(`/api/graph/${graphId}/seen`, { revision: 1 })).json()).toEqual({});
+    const d = await post(`/api/graphs/${graphId}/delete`, { baseRevision: 1, ids: ['a'], childMode: 'cascade' });
+    expect(d.json().revision).toBe(2);
+    expect((await post(`/api/graphs/${graphId}/state`, { state: 'archived' })).statusCode).toBe(200);
+  });
+
+  it('GET / without webDist serves plain page', async () => {
+    const r = await app.inject('/');
+    expect(r.body).toContain('Web UI not built yet');
+  });
+
+  it('serves webDist with SPA fallback', async () => {
+    const dist = path.join(fx.home, '..', 'dist');
+    fs.mkdirSync(dist, { recursive: true });
+    fs.writeFileSync(path.join(dist, 'index.html'), '<p>SPA</p>');
+    const a2 = await buildApp(ws, { webDist: dist });
+    expect((await a2.inject('/')).body).toBe('<p>SPA</p>');
+    expect((await a2.inject('/some/route')).body).toBe('<p>SPA</p>');
+    expect((await a2.inject('/api/zzz')).statusCode).toBe(404);
+    await a2.close();
+  });
+
+  it('websocket streams doc.changed and doc.layout (revision unchanged)', async () => {
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as AddressInfo).port;
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/events`);
+    const msgs: any[] = [];
+    sock.on('message', (m) => msgs.push(JSON.parse(m.toString())));
+    await new Promise((res) => sock.on('open', res));
+    await post(`/api/graphs/${graphId}/ops`, addA);
+    const put = await app.inject({ method: 'PUT', url: `/api/graph/${graphId}/layout/main`, payload: { a: { x: 1, y: 2 } } });
+    expect(put.statusCode).toBe(200);
+    await new Promise((r) => setTimeout(r, 150));
+    expect(msgs.find((m) => m.type === 'doc.changed')).toMatchObject({ docId: graphId, revision: 1, actor: 'user' });
+    expect(msgs.find((m) => m.type === 'doc.layout')).toMatchObject({ docId: graphId });
+    expect((await app.inject(`/api/graphs/${graphId}`)).json().graph.revision).toBe(1);
+    sock.close();
+  });
+});
