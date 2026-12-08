@@ -23,7 +23,9 @@ altum open             # open the UI in your browser (placeholder page for now)
 altum stop             # stop the daemon
 ```
 
-All data lives in `~/.altum` (override with `ALTUM_HOME`). Altum never writes into your repositories. The daemon only accepts connections from local clients (Host/Origin guard), so other machines and web pages cannot talk to it.
+Port: pass `--port N` (e.g. `altum start --detach --port 7500`) or set `ALTUM_PORT`. Use the same port everywhere: `altum mcp` and the HTTP client URLs below assume 7420 unless you set `ALTUM_PORT` for them too.
+
+All data lives in `~/.altum` (override with `ALTUM_HOME`). Altum never writes into your repositories. The daemon listens on 127.0.0.1 only and checks Host/Origin, so other machines and pages from other sites can't talk to it; pages served from localhost can.
 
 ## Connect an agent
 
@@ -34,6 +36,8 @@ claude mcp add --transport http altum http://127.0.0.1:7420/mcp
 ```
 
 Claude Code or any stdio client: command `altum`, args `["mcp"]` (the stdio proxy starts the daemon if needed).
+
+Stdio clients start `altum` with the default `node` on your PATH, not the one from your shell's `nvm use`. If that is older than 22, `altum` exits with "Altum needs Node.js 22 or newer". Fix it with `nvm alias default 22`, or configure the client with the absolute Node path: command `/path/to/node22/bin/node`, args `["/path/to/altum/packages/server/bin/altum.cjs", "mcp"]`.
 
 Codex (`~/.codex/config.toml`):
 
