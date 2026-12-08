@@ -12,19 +12,24 @@ const version: string = (createRequire(import.meta.url)('../package.json') as { 
 
 interface Health { name?: string; pid?: number }
 
-async function probeHealth(port: number): Promise<Health | undefined> {
+/** Health of whatever listens on `port`; 'refused' when nothing listens there at all. */
+async function probeHealth(port: number): Promise<Health | 'refused' | undefined> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(1000) });
     if (!res.ok) return undefined;
     return (await res.json()) as Health;
-  } catch {
-    return undefined;
+  } catch (err) {
+    return (err as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED' ? 'refused' : undefined;
   }
 }
+
+const isAltum = (h: Health | 'refused' | undefined): h is Health => typeof h === 'object' && h.name === 'altum';
 
 export async function startDaemon(
   opts: { port: number; home?: string; webDist?: string; handleSignals?: boolean },
 ): Promise<{ close(): Promise<void>; port: number }> {
+  const running = await readDaemonInfo(opts.home);
+  if (running) throw new UserError(`Altum is already running on port ${running.port} (pid ${running.pid}).`);
   const ws = new Workspace({ home: opts.home });
   const app = await buildApp(ws, { webDist: opts.webDist });
   try {
@@ -33,7 +38,7 @@ export async function startDaemon(
     await app.close().catch(() => undefined);
     if ((err as NodeJS.ErrnoException).code === 'EADDRINUSE') {
       const health = await probeHealth(opts.port);
-      if (health?.name === 'altum') {
+      if (isAltum(health)) {
         throw new UserError(`Altum is already running on port ${opts.port} (pid ${health.pid}).`);
       }
       throw new UserError(`Port ${opts.port} is in use by another program. Use --port or ALTUM_PORT.`);
@@ -50,7 +55,7 @@ export async function startDaemon(
   const close = async (): Promise<void> => {
     if (closed) return;
     closed = true;
-    fs.rmSync(file, { force: true });
+    if (readPid(file) === process.pid) fs.rmSync(file, { force: true }); // never remove another daemon's file
     await app.close();
   };
   if (opts.handleSignals) {
@@ -79,9 +84,22 @@ export async function readDaemonInfo(
       return undefined;
     }
   }
-  // pid exists: never delete the file, even if the daemon is slow or not answering.
-  const alive = (await probeHealth(info.port))?.name === 'altum';
-  return { pid: info.pid, port: info.port, alive };
+  // pid exists: keep the file if the daemon is slow or not answering, but a refused connection means
+  // nothing listens on the recorded port, so the pid was reused by another process and the file is stale.
+  const health = await probeHealth(info.port);
+  if (health === 'refused') {
+    fs.rmSync(file, { force: true });
+    return undefined;
+  }
+  return { pid: info.pid, port: info.port, alive: isAltum(health) };
+}
+
+function readPid(file: string): number | undefined {
+  try {
+    return (JSON.parse(fs.readFileSync(file, 'utf8')) as { pid?: number }).pid;
+  } catch {
+    return undefined;
+  }
 }
 
 function cliPath(): string {

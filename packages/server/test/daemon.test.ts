@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -59,5 +60,45 @@ describe('daemon', () => {
     cleanups.push(() => d.close());
     await expect(startDaemon({ port: d.port, home: mkHome() })).rejects.toThrow(
       `Altum is already running on port ${d.port} (pid ${process.pid}).`);
+  });
+
+  it('refuses a second daemon on the same home, even on another port', async () => {
+    const home = mkHome();
+    const d = await startDaemon({ port: 0, home });
+    cleanups.push(() => d.close());
+    await expect(startDaemon({ port: 0, home })).rejects.toThrow(
+      `Altum is already running on port ${d.port} (pid ${process.pid}).`);
+    expect(JSON.parse(fs.readFileSync(daemonFile(home), 'utf8')).port).toBe(d.port);
+  });
+
+  it('refuses to start while a recorded live pid is not answering', async () => {
+    const home = mkHome();
+    const srv = http.createServer((_q, r) => r.end('nope'));
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    cleanups.push(() => new Promise((r) => srv.close(() => r())));
+    const port = (srv.address() as { port: number }).port;
+    fs.writeFileSync(daemonFile(home), JSON.stringify({ pid: process.pid, port, version: 'x', startedAt: 'x' }));
+    await expect(startDaemon({ port: 0, home })).rejects.toThrow(
+      `Altum is already running on port ${port} (pid ${process.pid}).`);
+  });
+
+  it('close() keeps daemon.json that belongs to another process', async () => {
+    const home = mkHome();
+    const d = await startDaemon({ port: 0, home });
+    const other = { pid: process.ppid, port: 1, version: 'x', startedAt: 'x' };
+    fs.writeFileSync(daemonFile(home), JSON.stringify(other));
+    await d.close();
+    expect(JSON.parse(fs.readFileSync(daemonFile(home), 'utf8'))).toEqual(other);
+  });
+
+  it('treats a live but reused pid whose port refuses connections as stale', async () => {
+    const home = mkHome();
+    const port = await new Promise<number>((resolve) => {
+      const s = net.createServer();
+      s.listen(0, '127.0.0.1', () => { const p = (s.address() as net.AddressInfo).port; s.close(() => resolve(p)); });
+    });
+    fs.writeFileSync(daemonFile(home), JSON.stringify({ pid: process.pid, port, version: 'x', startedAt: 'x' }));
+    expect(await readDaemonInfo(home)).toBeUndefined();
+    expect(fs.existsSync(daemonFile(home))).toBe(false);
   });
 });
