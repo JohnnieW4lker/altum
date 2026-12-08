@@ -29,6 +29,18 @@ async function setup() {
 }
 
 describe('projects & chats', () => {
+  it('a git worktree belongs to the main repo project, with the worktree branch', async () => {
+    const wt = path.join(path.dirname(fx.repo), 'wt');
+    git(fx.repo, 'worktree', 'add', '-b', 'feat/wt', wt);
+    const main = await ws.ensureProject(path.join(fx.repo, 'sub'));
+    const other = await ws.ensureProject(path.join(wt, 'sub'));
+    expect(other.project).toEqual(main.project);
+    expect(other.project.id).toBe(projectSlug(fx.repo));
+    expect(other.project.root).toBe(fx.repo);
+    expect(main.branch).toBe('feat/x');
+    expect(other.branch).toBe('feat/wt');
+  });
+
   it('start chat in subdir → branch from git, project slug from root', async () => {
     const { chat, hasArchitectureMap, graphId } = await ws.startChat({ path: path.join(fx.repo, 'sub'), title: 't', client: 'codex' });
     expect(chat.branch).toBe('feat/x');

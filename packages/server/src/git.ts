@@ -1,13 +1,16 @@
 import { execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 import { UserError } from './errors.js';
 
 const run = promisify(execFile);
 
+/** Project root is the main repository (worktrees share it); the branch is the one checked out at `path`. */
 export async function resolveRepo(path: string): Promise<{ root: string; branch: string | null }> {
   let root: string;
   try {
-    root = (await run('git', ['-C', path, 'rev-parse', '--show-toplevel'])).stdout.trim();
+    const common = (await run('git', ['-C', path, 'rev-parse', '--path-format=absolute', '--git-common-dir'])).stdout.trim();
+    root = dirname(common);
   } catch {
     throw new UserError(
       `${path} is not inside a git repository. Altum graphs are per git branch; pass a path inside the repo.`,
@@ -15,10 +18,10 @@ export async function resolveRepo(path: string): Promise<{ root: string; branch:
   }
   let head: string;
   try {
-    head = (await run('git', ['-C', root, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
+    head = (await run('git', ['-C', path, 'rev-parse', '--abbrev-ref', 'HEAD'])).stdout.trim();
   } catch {
     // repo with no commits yet: HEAD unresolvable
-    head = (await run('git', ['-C', root, 'symbolic-ref', '--short', 'HEAD'])).stdout.trim();
+    head = (await run('git', ['-C', path, 'symbolic-ref', '--short', 'HEAD'])).stdout.trim();
   }
   return { root, branch: head === 'HEAD' ? null : head };
 }
