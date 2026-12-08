@@ -6,7 +6,8 @@
     "altum": "./dist/cli.js"
   },
   "scripts": {
-    "build": "tsc -p ."
+    "build": "tsc -p .",
+    "postbuild": "node -e \"require('fs').chmodSync('dist/cli.js', 0o755)\""
   },
   "dependencies": {
     "@altum/core": "*",
