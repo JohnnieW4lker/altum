@@ -1,0 +1,8 @@
+{
+  "name": "@altum/server",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": { "altum": "./dist/cli.js" },
+  "scripts": { "build": "tsc -p ." },
+  "dependencies": { "@altum/core": "*" }
+}
