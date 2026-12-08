@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderOutline, ruleViolations } from '../src/index.js';
+import { effectiveStatus, renderOutline, ruleViolations } from '../src/index.js';
 import { mkGraph, mkMap } from './helpers.js';
 
 const map = mkMap([
@@ -31,7 +31,7 @@ describe('renderOutline', () => {
     expect(renderOutline({ map, graph, violations: ruleViolations(graph, map) })).toMatchInlineSnapshot(`
       "Branch feat/x · rev 4 · 1/3 done
       Architecture · rev 2 · Layered
-      layer Domain [domain] (done)
+      layer Domain [domain] (existing)
         paths: src/Domain
         rule: may not depend on infrastructure
         rule: placement: class *Entity.php — entities live here
@@ -48,6 +48,12 @@ describe('renderOutline', () => {
       Rule violations:
         invoice → arch:infrastructure breaks rule on domain: domain may not depend on infrastructure"
     `);
+  });
+  it('shows own status for map nodes, derived for graph nodes', () => {
+    expect(effectiveStatus(map, 'domain')).toBe('done');
+    const out = renderOutline({ map, graph });
+    expect(out).toContain('layer Domain [domain] (existing)');
+    expect(out).toContain('block Invoicing [invoicing] (in-progress)');
   });
   it('renders map only without collapsing', () => {
     const out = renderOutline({ map });

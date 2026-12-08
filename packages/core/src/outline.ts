@@ -18,9 +18,9 @@ function firstLine(text: string): string {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-function nodeLine(doc: Doc, n: GNode, suffix = ''): string {
+function nodeLine(doc: Doc, n: GNode, suffix = '', own = false): string {
   const desc = firstLine(n.description);
-  return `${n.kind} ${n.name} [${n.id}] (${effectiveStatus(doc, n.id)})${desc ? ` — ${desc}` : ''}${suffix}`;
+  return `${n.kind} ${n.name} [${n.id}] (${own ? n.status : effectiveStatus(doc, n.id)})${desc ? ` — ${desc}` : ''}${suffix}`;
 }
 
 function byName(a: GNode, b: GNode): number {
@@ -69,10 +69,10 @@ export function renderOutline(opts: { map?: ArchitectureMap; graph?: BranchGraph
       seen.add(n.id);
       const pad = '  '.repeat(depth);
       if (graph && !hasContent.has(n.id)) {
-        lines.push(`${pad}${nodeLine(map, n, ' …')}`);
+        lines.push(`${pad}${nodeLine(map, n, ' …', true)}`);
         return;
       }
-      lines.push(`${pad}${nodeLine(map, n)}`);
+      lines.push(`${pad}${nodeLine(map, n, '', true)}`);
       if (n.paths?.length) lines.push(`${pad}  paths: ${n.paths.join(', ')}`);
       for (const r of n.rules ?? []) lines.push(`${pad}  rule: ${ruleText(r)}`);
       for (const c of childrenOf(map, n.id).sort(byName)) printMap(c, depth + 1);
