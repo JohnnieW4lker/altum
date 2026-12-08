@@ -48,12 +48,7 @@ export function registerRest(app: FastifyInstance, ws: Workspace, version: strin
     const b = parse(deleteBodySchema, req.body);
     return ws.deleteInGraph(p(req).gid, 'user', b.baseRevision, b.ids, b.childMode);
   });
-  app.post('/api/graphs/:gid/promote', async (req) => {
-    const b = parse(promoteBodySchema, req.body);
-    await ws.promote(p(req).gid, 'user', b.nodeIds);
-    const { graph, map } = await ws.getGraph(p(req).gid);
-    return { graph, map };
-  });
+  app.post('/api/graphs/:gid/promote', (req) => ws.promote(p(req).gid, 'user', parse(promoteBodySchema, req.body).nodeIds));
   app.post('/api/graphs/:gid/state', async (req, reply) => {
     await ws.setGraphState(p(req).gid, parse(stateBodySchema, req.body).state);
     return noBody(reply);

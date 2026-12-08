@@ -77,6 +77,29 @@ describe('http', () => {
     expect((await post(`/api/graphs/${graphId}/state`, { state: 'archived' })).statusCode).toBe(200);
   });
 
+  it('rejects foreign Host/Origin, allows local origins', async () => {
+    expect((await app.inject({ url: '/api/health', headers: { host: 'evil.com' } })).statusCode).toBe(403);
+    const o = await app.inject({ url: '/api/health', headers: { origin: 'https://evil.com' } });
+    expect(o.statusCode).toBe(403);
+    expect(o.json()).toEqual({ error: 'Forbidden origin' });
+    expect((await app.inject({ url: '/api/health', headers: { origin: 'http://localhost:5173' } })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/health', headers: { host: '[::1]:4000' } })).statusCode).toBe(200);
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const port = (app.server.address() as AddressInfo).port;
+    const sock = new WebSocket(`ws://127.0.0.1:${port}/api/events`, { origin: 'https://evil.com' });
+    const err = await new Promise<Error>((res) => sock.on('error', res));
+    expect(err.message).toContain('403');
+  });
+
+  it('promote returns both write results', async () => {
+    await post(`/api/graphs/${graphId}/ops`, { baseRevision: 0, ops: [{ op: 'addNode', node: { id: 'm', kind: 'module', name: 'M' } }] });
+    const r = await post(`/api/graphs/${graphId}/promote`, { nodeIds: ['m'] });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().graph.revision).toBe(2);
+    expect(r.json().map.revision).toBe(1);
+    expect((await post(`/api/graphs/${graphId}/promote`, { nodeIds: ['zzz'] })).statusCode).toBeGreaterThanOrEqual(400);
+  });
+
   it('GET / without webDist serves plain page', async () => {
     const r = await app.inject('/');
     expect(r.body).toContain('Web UI not built yet');

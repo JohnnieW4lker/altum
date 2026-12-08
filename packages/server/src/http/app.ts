@@ -21,6 +21,23 @@ export async function buildApp(
   const app = Fastify({ logger: opts.logger ?? false });
   await app.register(fastifyWebsocket);
 
+  // DNS-rebinding / cross-site protection: applies to every route, including websocket upgrades.
+  const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+  const hostnameOf = (v: string, scheme: string): string | null => {
+    try { return new URL(`${scheme}${v}`).hostname; } catch { return null; }
+  };
+  app.addHook('onRequest', async (req, reply) => {
+    const host = req.headers.host;
+    const h = host === undefined ? null : hostnameOf(host, 'http://');
+    if (h === null || !LOCAL_HOSTS.has(h)) return reply.status(403).send({ error: 'Forbidden host' });
+    const origin = req.headers.origin;
+    if (origin !== undefined) {
+      let ok = false;
+      try { const u = new URL(origin); ok = u.protocol === 'http:' && LOCAL_HOSTS.has(u.hostname); } catch { /* invalid */ }
+      if (!ok) return reply.status(403).send({ error: 'Forbidden origin' });
+    }
+  });
+
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof ZodError) {
       const msg = err.issues.map((i) => (i.path.length > 0 ? `${i.path.join('.')}: ${i.message}` : i.message)).join('; ');
