@@ -124,6 +124,18 @@ describe('mcp', () => {
     expect((await call('graph_get', { chatId })).text).not.toContain('⚠');
   });
 
+  it('graph_changes lists edits by others and marks them seen for graph_get', async () => {
+    const chatId = await designed();
+    await call('graph_get', { chatId });
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    await ws.applyGraph(graphId, 'user', 1, [op.set('invoice', { name: 'Bill' })]);
+    expect(await call('graph_changes', { chatId, sinceRevision: 1 }))
+      .toEqual({ text: 'rev 2 user: updated node invoice (name)', isError: false });
+    const r = (await call('graph_get', { chatId })).text;
+    expect(r).not.toContain('⚠');
+    expect(r).toMatch(/^Branch feat\/x · rev 2/);
+  });
+
   it('graph_get with rootNodeId returns just the subtree', async () => {
     const chatId = await designed();
     await call('expand_block', {

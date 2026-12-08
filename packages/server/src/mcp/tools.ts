@@ -155,6 +155,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     'Edit the architecture map with a batch of ops (same op format as graph_apply). Use only kinds system, container, '
     + 'layer, module, external; give nodes "paths" (globs) and "rules" '
     + '({type:"may-not-depend-on",target} | {type:"may-depend-only-on",targets} | {type:"placement",kind?,pattern,note?} | {type:"note",text}). '
+    + 'Rule target/targets are bare map node ids (e.g. "infrastructure"), without the "arch:" prefix. '
     + 'Returns the new revision and any warnings.',
     { ...projectOrChat, baseRevision, ops },
     async (a) => {
@@ -225,12 +226,15 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     });
 
   tool('graph_changes',
-    "Summarise changes to this branch's graph after a revision: who (user or which agent) changed which element and fields.",
+    "Summarise changes to this branch's graph after a revision: who (user or which agent) changed which element and fields. "
+    + 'Counts as reading them: the next graph_get will not repeat them in its note.',
     { chatId, sinceRevision },
     async (a) => {
-      const { graphId } = await graphCtx(a.chatId);
+      const { actor, graphId } = await graphCtx(a.chatId);
       const { graph } = await ws.getGraph(graphId);
-      return summarizeChanges(await ws.history('graph', graphId, a.sinceRevision), graph);
+      const text = summarizeChanges(await ws.history('graph', graphId, a.sinceRevision), graph);
+      await ws.markSeen('graph', graphId, actor, graph.revision);
+      return text;
     });
 
   tool('graph_render_text',
