@@ -43,6 +43,30 @@ describe('git', () => {
       expect(p.message).toBe(`${d} is not inside a git repository. Altum graphs are per git branch; pass a path inside the repo.`);
     } finally { fs.rmSync(d, { recursive: true, force: true }); }
   });
+  it('linked worktree -> main repo root, own branch', async () => {
+    const wt = path.join(base, 'wt');
+    git(repo, 'worktree', 'add', '-b', 'feat/wt', wt);
+    const r = await resolveRepo(wt);
+    expect(fs.realpathSync(r.root)).toBe(repo);
+    expect(r.branch).toBe('feat/wt');
+  });
+  it('bare repo worktrees -> the bare repo dir, distinct per repo', async () => {
+    const bareA = path.join(base, 'a.git');
+    const bareB = path.join(base, 'b.git');
+    git(base, 'clone', '--bare', repo, bareA);
+    git(base, 'clone', '--bare', repo, bareB);
+    const wtA = path.join(base, 'wt-a');
+    const wtB = path.join(base, 'wt-b');
+    git(bareA, 'worktree', 'add', wtA, 'master');
+    git(bareB, 'worktree', 'add', wtB, 'master');
+    const a = await resolveRepo(wtA);
+    const b = await resolveRepo(wtB);
+    expect(fs.realpathSync(a.root)).toBe(bareA);
+    expect(fs.realpathSync(b.root)).toBe(bareB);
+    expect(a.branch).toBe('master');
+    expect(fs.realpathSync((await resolveRepo(bareA)).root)).toBe(bareA);
+    expect(await branchExists(a.root, 'master')).toBe(true);
+  });
   it('branchExists', async () => {
     expect(await branchExists(repo, 'feat/x')).toBe(true);
     expect(await branchExists(repo, 'nope')).toBe(false);
