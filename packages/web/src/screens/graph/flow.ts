@@ -49,8 +49,17 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
   const hidden = new Map<string, number>();
   const summary = new Map<string, { classes: number; changed: number }>();
   const byId = new Map(model.nodes.map((x) => [x.id, x]));
+  const parentOf = new Map(model.nodes.filter((x) => x.parentId !== undefined && ids.has(x.parentId)).map((x) => [x.id, x.parentId!]));
+  const hasClosedAncestor = (id: string): boolean => {
+    const seen = new Set([id]);
+    for (let p = parentOf.get(id); p !== undefined && !seen.has(p); p = parentOf.get(p)) {
+      if (collapsed.has(p)) return true;
+      seen.add(p);
+    }
+    return false;
+  };
   for (const c of collapsed) {
-    if (!ids.has(c) || owner.has(c)) continue;
+    if (!ids.has(c) || owner.has(c) || hasClosedAncestor(c)) continue;
     const queue = [...(kids.get(c) ?? [])];
     let count = 0;
     let classes = 0;
@@ -89,7 +98,7 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
     const statuses = new Set(list.map((x) => x.status));
     const { label: _label, ...rest } = list[0];
     return [{
-      ...rest, id: `agg:${from}->${to}`,
+      ...rest, id: `agg:${from}->${to}`, memberIds: list.map((x) => x.id),
       kinds: [...new Set(list.flatMap((x) => x.kinds))].sort(),
       count: list.reduce((t, x) => t + x.count, 0),
       violating: list.some((x) => x.violating),

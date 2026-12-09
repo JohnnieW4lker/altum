@@ -80,6 +80,26 @@ describe('collapseModel summaries and merged arrows', () => {
     expect(v.edges[0]).toMatchObject({ id: 'agg:order->pay', violating: true, status: 'proposed', count: 2, kinds: ['calls'] });
   });
 
+  it('lists member ids on merged edges', () => {
+    const v = collapseModel({ nodes, edges: [e({ id: 'e1', from: 'order', to: 'stripe' }), e({ id: 'e2', from: 'order', to: 'stripeB' })] }, closed);
+    expect(v.edges[0].memberIds).toEqual(['e1', 'e2']);
+  });
+
+  it('merges a plain edge already pointing at the closed box with re-routed ones', () => {
+    const v = collapseModel({ nodes, edges: [e({ id: 'e1', from: 'order', to: 'pay' }), e({ id: 'e2', from: 'order', to: 'stripe' })] }, closed);
+    expect(v.edges).toMatchObject([{ id: 'agg:order->pay', count: 2, memberIds: ['e1', 'e2'] }]);
+  });
+
+  it('nested closed boxes: only the outermost owns, whatever the set order', () => {
+    const nested = [nk('outer', 'frame', 'block'), nk('inner', 'frame', 'block', 'outer'), nk('leaf', 'node', 'class', 'inner'),
+      nk('other', 'node', 'class', 'outer'), nk('order', 'node', 'class')];
+    const v = collapseModel({ nodes: nested, edges: [e({ id: 'e1', from: 'order', to: 'leaf' })] },
+      new Set(['inner', 'outer']), new Set(['leaf']));
+    expect([...v.hidden]).toEqual([['outer', 3]]);
+    expect([...v.summary]).toEqual([['outer', { classes: 2, changed: 1 }]]);
+    expect(v.edges).toMatchObject([{ id: 'e1', from: 'order', to: 'outer' }]);
+  });
+
   it('summarises hidden classes and changed members', () => {
     const v = collapseModel({ nodes, edges: [] }, closed, new Set(['stripe']));
     expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 1 });

@@ -25,6 +25,8 @@ export interface CanvasNode {
 export interface CanvasEdge {
   id: string; from: string; to: string; kinds: EdgeKind[]; count: number;
   status: Status | null; violating: boolean; label?: string;
+  /** original edge ids folded into a merged `agg:` edge */
+  memberIds?: string[];
 }
 
 export interface CanvasModel { nodes: CanvasNode[]; edges: CanvasEdge[] }
