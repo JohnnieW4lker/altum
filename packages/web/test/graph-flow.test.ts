@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
-import { collapseModel, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge, viewKey } from '../src/screens/graph/flow';
+import { collapseModel, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -122,18 +122,12 @@ describe('collapseModel summaries and merged arrows', () => {
   });
 });
 
-describe('scopeChain / viewKey', () => {
+describe('scopeChain', () => {
   const map = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }, { id: 'orders', kind: 'module', name: 'Orders', parentId: 'domain' }]);
   const graph = mkGraph([{ id: 'pay', kind: 'block', name: 'Payment integration', parentId: 'arch:orders' }]);
 
   it('walks graph and map ancestors top-down', () => {
     expect(scopeChain(graph, map, 'pay').map((c) => c.name)).toEqual(['Domain', 'Orders', 'Payment integration']);
     expect(scopeChain(graph, map, 'arch:domain').map((c) => c.name)).toEqual(['Domain']);
-  });
-
-  it('builds view keys', () => {
-    expect(viewKey('system', 'x')).toBe('system');
-    expect(viewKey('class', null)).toBe('class:all');
-    expect(viewKey('class', 'pay')).toBe('class:pay');
   });
 });

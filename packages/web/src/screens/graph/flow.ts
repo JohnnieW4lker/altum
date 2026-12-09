@@ -3,11 +3,6 @@ import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../../model/canvas';
 import type { DiffMark } from '../../model/diff';
 
-export type ViewName = 'system' | 'class';
-
-export const viewKey = (view: ViewName, scope: string | null): string =>
-  view === 'system' ? 'system' : `class:${scope ?? 'all'}`;
-
 export function edgeLabel(e: CanvasEdge): string {
   const base = e.kinds.join(', ') + (e.count > 1 ? ` ×${e.count}` : '');
   return e.label !== undefined && e.label !== '' ? `${base} · ${e.label}` : base;

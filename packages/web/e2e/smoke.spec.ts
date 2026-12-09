@@ -35,11 +35,9 @@ test('agent edits appear live, a UI edit reaches graph_changes', async ({ page }
     await expect(page).toHaveURL(/\/project\/[^/]+\/branch\/feat%2Forders$/);
 
     const classNode = (name: string) => page.locator('.react-flow__node').filter({ has: page.getByText(name, { exact: true }) });
-    await page.getByRole('tab', { name: 'Class' }).click();
     await expect(classNode('Order')).toBeVisible();
 
     await page.reload();
-    await page.getByRole('tab', { name: 'Class' }).click();
     await expect(classNode('Order')).toBeVisible();
 
     // A second class added by the agent shows up without a reload.

@@ -381,16 +381,7 @@ as static build in production; Vite dev server in development.
 **Graph screen** (`/project/<slug>/branch/<branch>`, reachable from a chat)
 - Header: branch, base branch, contributing chats, revision, progress bar,
   live indicator, rule-violation count.
-- **Two views of one model**, switchable tabs + drill-down:
-  - **System view** — the architecture map drawn as the frame (layers as
-    lanes, domains/modules as boxes, untouched map elements dimmed), with
-    the branch's proposed system-level nodes and blocks inside; class-level
-    nodes hidden and counted per container ("12 classes"); aggregated
-    edges; violating edges marked.
-  - **Class view** — scoped to a selected container/module/layer (or all):
-    class-level nodes and blocks grouped inside their parents as frames,
-    real edges.
-  - Double-click a module/block → class view scoped to it. Breadcrumb back.
+- **One unified canvas** (see `docs/superpowers/specs/2026-12-09-unified-canvas-design.md`): the architecture map and the branch's nodes drawn as one nested model; boxes open and close in place (closed boxes show a summary and merged arrows), double-click focuses a box with an `All` breadcrumb back.
 - Node rendering: kind icon, name, status color (proposed grey, approved
   blue, in-progress amber, done green, missing red, removed struck-through,
   existing muted outline), one-line description; block nodes visually
