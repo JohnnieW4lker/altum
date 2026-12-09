@@ -43,14 +43,14 @@ function chainOf(graph: BranchGraph, map: ArchitectureMap, id: string) {
   let cur = graph.nodes[id].parentId;
   while (cur !== null) {
     if (cur.startsWith(ARCH)) {
-      return { ancestors, arch: has(map.nodes, cur.slice(ARCH.length)) ? cur : null, dangling: !has(map.nodes, cur.slice(ARCH.length)) };
+      return { ancestors, arch: has(map.nodes, cur.slice(ARCH.length)) ? cur : null, dangling: !has(map.nodes, cur.slice(ARCH.length)), cycle: false };
     }
-    if (seen.has(cur) || !has(graph.nodes, cur)) return { ancestors, arch: null, dangling: true };
+    if (seen.has(cur) || !has(graph.nodes, cur)) return { ancestors, arch: null, dangling: true, cycle: seen.has(cur) };
     seen.add(cur);
     ancestors.push(cur);
     cur = graph.nodes[cur].parentId;
   }
-  return { ancestors, arch: null, dangling: false };
+  return { ancestors, arch: null, dangling: false, cycle: false };
 }
 
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -192,7 +192,7 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
   for (const n of graphNodes) {
     const chain = chainOf(graph, map, n.id);
     for (const m of archAncestors(graph, map, n.id)) touched.add(m);
-    const parent = chain.ancestors[0] ?? chain.arch ?? (chain.dangling ? UNPLACED_ID : undefined);
+    const parent = chain.cycle ? UNPLACED_ID : chain.ancestors[0] ?? chain.arch ?? (chain.dangling ? UNPLACED_ID : undefined);
     if (parent === UNPLACED_ID) needUnplaced = true;
     parents.set(n.id, parent);
   }
@@ -202,8 +202,10 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
       const p = progress(graph, ARCH + id);
       return { done: acc.done + p.done, total: acc.total + p.total };
     }, { done: 0, total: 0 });
+    const hasKids = Object.values(map.nodes).some((c) => c.parentId === m.id)
+      || [...parents.values()].includes(ARCH + m.id);
     nodes.push({
-      id: ARCH + m.id, kind: 'frame',
+      id: ARCH + m.id, kind: hasKids ? 'frame' : 'node',
       parentId: m.parentId !== null && has(map.nodes, m.parentId) ? ARCH + m.parentId : undefined,
       data: {
         name: m.name, nodeKind: m.kind, status: m.status, description: m.description,
@@ -218,10 +220,13 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
   if (needUnplaced) nodes.push(unplacedNode());
 
   const violatingIds = new Set(violations.map((v) => v.edgeId));
-  const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId).map((e) => ({
-    id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
-    violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
-  }));
+  const onCanvas = new Set(nodes.map((n) => n.id));
+  const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId)
+    .filter((e) => onCanvas.has(e.from) && onCanvas.has(e.to))
+    .map((e) => ({
+      id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
+      violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
+    }));
   return { nodes, edges };
 }
 

@@ -194,3 +194,29 @@ describe('canvasView / defaultOpen', () => {
     expect(defaultOpen(v, new Set(['e1'])).has('pay')).toBe(true);
   });
 });
+
+describe('canvasView robustness', () => {
+  const m = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]);
+  it('puts parent cycles under __unplaced', () => {
+    const g = mkGraph([
+      { id: 'a', kind: 'class', name: 'a', parentId: 'b' },
+      { id: 'b', kind: 'class', name: 'b', parentId: 'a' },
+    ], []);
+    const v = canvasView(g, m, []);
+    expect(v.nodes.find((n) => n.id === '__unplaced')).toBeDefined();
+    for (const id of ['a', 'b']) {
+      let cur: string | undefined = id;
+      for (let i = 0; i < 5 && cur !== '__unplaced' && cur !== undefined; i++) cur = v.nodes.find((n) => n.id === cur)!.parentId;
+      expect(cur).toBe('__unplaced');
+    }
+  });
+  it('childless map elements are nodes', () => {
+    const v = canvasView(mkGraph([], []), m, []);
+    expect(v.nodes.find((n) => n.id === 'arch:domain')!.kind).toBe('node');
+  });
+  it('drops edges with an endpoint not in the model', () => {
+    const g = mkGraph([{ id: 'a', kind: 'class', name: 'a', parentId: 'arch:domain' }],
+      [{ id: 'e1', from: 'a', to: 'ghost', kind: 'depends-on' }]);
+    expect(canvasView(g, m, []).edges).toEqual([]);
+  });
+});
