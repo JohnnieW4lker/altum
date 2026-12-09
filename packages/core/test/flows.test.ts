@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyOps, flowSteps, invertRecord, isFlowEdge, nextAfter, removeStepOps, renderOutline, validateDoc,
+  applyOps, flowSteps, invertRecord, isFlowEdge, nextAfter, relinkStepsOps, removeStepOps, renderOutline, validateDoc,
   type EdgeInput,
 } from '../src/index.js';
 import { mkGraph, mkMap } from './helpers.js';
@@ -163,6 +163,25 @@ describe('more edge cases', () => {
   it('nextAfter tie on updatedRev picks the higher id', () => {
     const doc = g(step('s1'), step('s2'));
     expect(nextAfter(doc, 'checkout', 'b')).toBe('s2');
+  });
+});
+
+describe('relinkStepsOps (steps cascaded away with a deleted class)', () => {
+  it('re-links each surviving follower to the nearest surviving earlier step, through chains of removed steps', () => {
+    const doc = g(step('s1'), step('s2', { after: 's1' }), step('s3', { after: 's2' }), step('s4', { after: 's3' }), step('s5', { after: 's2' }));
+    expect(relinkStepsOps(doc, new Set(['s2', 's3']))).toEqual([
+      { op: 'updateEdge', id: 's4', set: { after: 's1' } },
+      { op: 'updateEdge', id: 's5', set: { after: 's1' } },
+    ]);
+  });
+  it('a follower of a removed first step becomes a first step; cycles never relink to the follower itself', () => {
+    expect(relinkStepsOps(g(step('s1'), step('s2', { after: 's1' })), new Set(['s1']))).toEqual([{ op: 'updateEdge', id: 's2', set: { after: null } }]);
+    const cyc = g(step('x', { after: 'y' }), step('y', { after: 'x' }));
+    expect(relinkStepsOps(cyc, new Set(['x']))).toEqual([{ op: 'updateEdge', id: 'y', set: { after: null } }]);
+  });
+  it('agrees with removeStepOps for a single step', () => {
+    const doc = g(step('s1'), step('s2', { after: 's1' }), step('s3', { after: 's2' }));
+    expect([...relinkStepsOps(doc, new Set(['s2'])), { op: 'removeEdge', id: 's2' }]).toEqual(removeStepOps(doc, 's2'));
   });
 });
 

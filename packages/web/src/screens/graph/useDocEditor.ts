@@ -6,7 +6,7 @@ import { diffDocs, diffMarks, withGhosts, type DiffMark } from '../../model/diff
 import { newElementId } from '../../model/ids';
 import { createMutations, type Mutations } from '../../model/mutations';
 import type { CanvasEdit, Selection } from './Canvas';
-import { deletePlan, isTextTarget, isUndoKey } from './edit';
+import { deletePlan, isTextTarget, isUndoKey, nodeDeleteOps } from './edit';
 import type { PastView } from './HistoryDrawer';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -89,6 +89,13 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
   }, []);
   const applyOps = useCallback((ops: Op[]) => write(() => mutations.apply(ops)), [write, mutations]);
 
+  /** Delete nodes; steps cascaded away with them have their followers re-linked in the same write. */
+  const removeNodes = useCallback((ids: string[], mode: ChildMode): Promise<boolean> => {
+    const d = docRef.current;
+    const ops = d !== null ? nodeDeleteOps(d, ids, mode) : null;
+    return ops !== null ? applyOps(ops) : write(() => mutations.remove(ids, mode));
+  }, [applyOps, write, mutations]);
+
   const requestDelete = useCallback(() => {
     const d = docRef.current;
     if (selected === null || d === null) return;
@@ -103,9 +110,9 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     if (deletePlan(d, selected.id).needsDialog) setDeleting({ id: selected.id });
     else {
       setSelected(null);
-      void write(() => mutations.remove([selected.id], 'cascade'));
+      void removeNodes([selected.id], 'cascade');
     }
-  }, [selected, applyOps, write, mutations]);
+  }, [selected, applyOps, write, mutations, removeNodes]);
 
   const dialogOpen = picker !== null || adding !== null || deleting !== null || otherDialogOpen;
   useEffect(() => {
@@ -153,7 +160,7 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
   const submitDelete = async (id: string, mode: ChildMode) => {
     setDeleting(null);
     setSelected(null);
-    await write(() => mutations.remove([id], mode));
+    await removeNodes([id], mode);
   };
 
   return {

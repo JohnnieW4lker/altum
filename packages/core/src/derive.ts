@@ -159,6 +159,28 @@ export function nextAfter(doc: Doc, flow: string, fromNodeId: string): string | 
   return best?.id;
 }
 
+/**
+ * Ops that re-link every surviving step whose `after` is one of the `removed` steps to the nearest surviving earlier
+ * step of its flow (following `after` through removed ones), or null when there is none. Used when steps are cascaded
+ * away with a deleted class, so the rest of the flow keeps its order and renumbers.
+ */
+export function relinkStepsOps(doc: Doc, removed: ReadonlySet<string>): Op[] {
+  const ops: Op[] = [];
+  for (const e of Object.values(doc.edges).sort((a, b) => cmp(a.id, b.id))) {
+    if (removed.has(e.id) || !isFlowEdge(e) || e.after === undefined || !removed.has(e.after)) continue;
+    const seen = new Set<string>([e.id]);
+    let cur: string | undefined = e.after;
+    while (cur !== undefined && removed.has(cur) && !seen.has(cur) && Object.hasOwn(doc.edges, cur)) {
+      seen.add(cur);
+      cur = doc.edges[cur].after;
+    }
+    const t = cur !== undefined && !removed.has(cur) && !seen.has(cur) && Object.hasOwn(doc.edges, cur) ? doc.edges[cur] : undefined;
+    const ok = t !== undefined && isFlowEdge(t) && t.flow === e.flow;
+    ops.push({ op: 'updateEdge', id: e.id, set: { after: ok ? t.id : null } });
+  }
+  return ops;
+}
+
 /** Re-link every follower to the removed step's `after` (null when none), then remove the step. */
 export function removeStepOps(doc: Doc, edgeId: string): Op[] {
   const removed = doc.edges[edgeId];

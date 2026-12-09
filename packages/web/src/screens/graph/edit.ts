@@ -1,4 +1,4 @@
-import type { Doc } from '@altum/core';
+import { isFlowEdge, planDelete, relinkStepsOps, type Doc, type Op } from '@altum/core';
 import { UNPLACED_ID, type CanvasNode } from '../../model/canvas';
 
 const ARCH = 'arch:';
@@ -57,3 +57,16 @@ export const isUndoKey = (e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' |
 
 export const isTextTarget = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+/**
+ * Ops for deleting nodes when the delete cascades flow steps away (a proposed class with steps is purged with its
+ * edges): the surviving followers are re-linked first, in the same write. Null when no step goes: the caller uses the
+ * delete endpoint as before.
+ */
+export function nodeDeleteOps(doc: Doc, ids: string[], childMode: 'cascade' | 'reparent'): Op[] | null {
+  const plan = planDelete(doc, ids, childMode);
+  const gone = new Set(plan.flatMap((o) => (o.op === 'removeEdge' && Object.hasOwn(doc.edges, o.id) && isFlowEdge(doc.edges[o.id]) ? [o.id] : [])));
+  if (gone.size === 0) return null;
+  const relink = relinkStepsOps(doc, gone);
+  return relink.length === 0 ? null : [...relink, ...plan];
+}
