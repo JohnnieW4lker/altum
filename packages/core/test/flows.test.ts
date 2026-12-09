@@ -41,6 +41,26 @@ describe('flow edges via ops', () => {
   });
 });
 
+describe('relation <-> step conversion', () => {
+  it('converts a relation to a step and undo restores it exactly', () => {
+    const base = g({ id: 'r', from: 'a', to: 'b', kind: 'calls' });
+    const { doc, record } = applyOps(base, [{ op: 'updateEdge', id: 'r', set: { kind: 'flow', flow: 'x' } }], 'user');
+    expect(doc.edges.r.flow).toBe('x');
+    const back = applyOps(doc, invertRecord(record), 'user').doc;
+    expect(back.edges.r).toEqual({ ...base.edges.r, updatedBy: 'user', updatedRev: 3 });
+    expect(Object.hasOwn(back.edges.r, 'flow')).toBe(false);
+  });
+  it('one op converts a step back to a relation', () => {
+    const base = g(step('s1'), step('s2', { after: 's1', when: 'w' }));
+    const doc = applyOps(base, [{ op: 'updateEdge', id: 's2', set: { kind: 'calls', flow: null, after: null, when: null } }], 'user').doc;
+    expect(doc.edges.s2).toMatchObject({ kind: 'calls' });
+    for (const f of ['flow', 'after', 'when']) expect(Object.hasOwn(doc.edges.s2, f)).toBe(false);
+  });
+  it('still rejects clearing flow on a step', () => {
+    expect(() => applyOps(g(step('s1')), [{ op: 'updateEdge', id: 's1', set: { flow: null } }], 'user')).toThrow();
+  });
+});
+
 describe('flow validation', () => {
   it('errors on flow fields of a non-flow edge', () => {
     const doc = g({ id: 'x', from: 'a', to: 'b', kind: 'calls', when: 'paid' });
@@ -123,6 +143,29 @@ describe('nextAfter / removeStepOps', () => {
   });
 });
 
+describe('more edge cases', () => {
+  it('after naming another flow\'s step numbers as a first step', () => {
+    const doc = g(step('o', { flow: 'other' }), step('s1', { after: 'o' }));
+    expect(numbers(doc)).toEqual([['s1', '1']]);
+  });
+  it('removeStepOps on a first step with a fork under it', () => {
+    const doc = g(step('s1'), step('s2a', { after: 's1' }), step('s2b', { after: 's1' }));
+    const ops = removeStepOps(doc, 's1');
+    const out = applyOps(doc, ops, 'user').doc;
+    expect(numbers(out)).toEqual([['s2a', '1a'], ['s2b', '1b']]);
+  });
+  it('removeStepOps nulls after for cycle and dangling cases', () => {
+    const cyc = g(step('A', { after: 'B' }), step('B', { after: 'A' }));
+    expect(removeStepOps(cyc, 'A')).toEqual([{ op: 'updateEdge', id: 'B', set: { after: null } }, { op: 'removeEdge', id: 'A' }]);
+    const dang = g(step('A', { after: 'gone' }), step('B', { after: 'A' }));
+    expect(removeStepOps(dang, 'A')[0]).toEqual({ op: 'updateEdge', id: 'B', set: { after: null } });
+  });
+  it('nextAfter tie on updatedRev picks the higher id', () => {
+    const doc = g(step('s1'), step('s2'));
+    expect(nextAfter(doc, 'checkout', 'b')).toBe('s2');
+  });
+});
+
 describe('outline Flows section', () => {
   it('lists steps with names, when and label', () => {
     const doc = g(step('s1', { label: 'place' }), step('s2', { after: 's1', when: 'paid', label: 'charge card' }), step('s3', { after: 's1', from: 'b', to: 'c' }));
@@ -134,6 +177,14 @@ describe('outline Flows section', () => {
     const doc = g(step('s1', { to: 'arch:infra' }));
     expect(renderOutline({ graph: doc, map })).toContain('Order → Infrastructure');
     expect(renderOutline({ graph: doc })).toContain('Order → arch:infra');
+  });
+  it('does not list flow edges under Edges', () => {
+    const only = renderOutline({ graph: g(step('s1')) });
+    expect(only).not.toContain('Edges:');
+    expect(only).not.toContain('-flow->');
+    const mixed = renderOutline({ graph: g(step('s1'), { id: 'r', from: 'a', to: 'c', kind: 'calls' }) });
+    expect(mixed).toContain('Edges:\n  a -calls-> c');
+    expect(mixed).not.toContain('-flow->');
   });
   it('has no Flows section without flow edges', () => {
     expect(renderOutline({ graph: g() })).not.toContain('Flows');

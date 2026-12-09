@@ -109,9 +109,10 @@ export function renderOutline(opts: {
     edges.push(...Object.values(graph.edges));
   }
 
-  if (edges.length > 0) {
+  const relations = edges.filter((e) => e.kind !== 'flow'); // flow steps are listed under Flows
+  if (relations.length > 0) {
     lines.push('Edges:');
-    for (const e of edges.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+    for (const e of relations.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       lines.push(`  ${e.from} -${e.kind}-> ${e.to} (${e.status})`);
     }
   }

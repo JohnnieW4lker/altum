@@ -166,7 +166,10 @@ export function removeStepOps(doc: Doc, edgeId: string): Op[] {
   if (removed) {
     for (const e of Object.values(doc.edges).sort((a, b) => cmp(a.id, b.id))) {
       if (e.id !== edgeId && isFlowEdge(e) && e.after === edgeId) {
-        ops.push({ op: 'updateEdge', id: e.id, set: { after: removed.after ?? null } });
+        const t = removed.after !== undefined && removed.after !== e.id && Object.hasOwn(doc.edges, removed.after)
+          ? doc.edges[removed.after] : undefined;
+        const ok = t !== undefined && isFlowEdge(t) && t.flow === e.flow;
+        ops.push({ op: 'updateEdge', id: e.id, set: { after: ok ? removed.after! : null } });
       }
     }
   }

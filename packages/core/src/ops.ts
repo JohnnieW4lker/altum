@@ -27,7 +27,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 /** Apply a patch to an element; returns the sorted names of fields whose value actually changed. */
 const NODE_PATCH_KEYS = new Set(['name', 'kind', 'description', 'parentId', 'status', 'tags', 'details', 'codeRef', 'paths', 'rules']);
 const EDGE_PATCH_KEYS = new Set(['kind', 'label', 'status', 'flow', 'after', 'when']);
-const CLEARABLE = new Set(['details', 'codeRef', 'paths', 'rules', 'label', 'after', 'when']);
+const CLEARABLE = new Set(['details', 'codeRef', 'paths', 'rules', 'label', 'flow', 'after', 'when']);
 
 function patch(target: object, set: object, allowed: Set<string>, fail: (msg: string) => never): string[] {
   const t = target as Record<string, unknown>;
