@@ -129,3 +129,25 @@ export function mergeLayout(
   }
   return out;
 }
+
+/**
+ * Positions to save when the user drops a dragged node. Besides the dragged node, every drawn node that has no
+ * saved position yet is pinned where it is drawn now: otherwise `mergeLayout` would treat those siblings as fresh
+ * and push them to the right of the saved one.
+ */
+export function dragPositions(
+  drawn: Record<string, MergedBox>,
+  saved: SavedLayout,
+  collapsed: ReadonlySet<string>,
+  id: string,
+  pos: { x: number; y: number },
+): SavedLayout {
+  const entry = (nid: string, p: { x: number; y: number }): SavedPos =>
+    ({ x: p.x, y: p.y, ...(collapsed.has(nid) ? { collapsed: true } : {}) });
+  const out: SavedLayout = {};
+  for (const [nid, b] of Object.entries(drawn)) {
+    if (nid !== id && !Object.hasOwn(saved, nid)) out[nid] = entry(nid, b);
+  }
+  out[id] = entry(id, pos);
+  return out;
+}

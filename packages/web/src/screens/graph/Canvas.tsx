@@ -7,7 +7,7 @@ import '@xyflow/react/dist/style.css';
 import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
 import { UNPLACED_ID, classView, mapView, systemView, type CanvasNode } from '../../model/canvas';
-import { autoLayout, collapsedIds, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
+import { autoLayout, collapsedIds, dragPositions, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
@@ -214,14 +214,17 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
   const onNodeDragStop = useCallback(async (_: unknown, node: Node) => {
     if (edit === undefined || node.id === UNPLACED_ID) return;
     const id = node.id;
-    const entry = (pos: { x: number; y: number }) => ({ x: pos.x, y: pos.y, ...(collapsed.has(id) ? { collapsed: true } : {}) });
+    // Pin every drawn node that has no saved position yet, so the drop moves only the dragged node.
+    const save = (pos: { x: number; y: number }) => {
+      const positions = dragPositions(merged ?? {}, saved, collapsed, id, pos);
+      persist(positions, positions);
+    };
     const current = Object.hasOwn(graph.nodes, id) ? graph.nodes[id].parentId : null;
     const target = Object.hasOwn(graph.nodes, id)
       ? reparentTarget(id, rf.getIntersectingNodes(node).map((n) => n.id), visRef.current.nodes, current, isMap)
       : null;
     if (target === null) {
-      const e = entry(node.position);
-      persist({ [id]: e }, { [id]: e });
+      save(node.position);
       return;
     }
     const abs = rf.getInternalNode(id)?.internals.positionAbsolute ?? node.position;
@@ -229,12 +232,11 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
     const rel = { x: Math.round(abs.x - parentAbs.x), y: Math.round(abs.y - parentAbs.y) };
     const ok = await edit.onReparent(id, target);
     if (ok) {
-      const e = entry(rel);
-      persist({ [id]: e }, { [id]: e });
+      save(rel);
     } else {
       setDragPos((p) => { const { [id]: _drop, ...rest } = p; return rest; });
     }
-  }, [edit, graph.nodes, rf, collapsed, persist, isMap]);
+  }, [edit, graph.nodes, rf, collapsed, persist, isMap, merged, saved]);
 
   const onConnect = useCallback((c: Connection) => {
     if (edit === undefined || c.source === c.target || c.source === UNPLACED_ID || c.target === UNPLACED_ID) return;

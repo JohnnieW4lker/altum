@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasNode } from '../src/model/canvas';
-import { FRAME_HEADER_PAD, autoLayout, collapsedIds, mergeLayout } from '../src/model/layout';
+import { FRAME_HEADER_PAD, autoLayout, collapsedIds, dragPositions, mergeLayout } from '../src/model/layout';
 
 const data = { name: '', nodeKind: null, status: 'existing', description: '', dimmed: false, hiddenClassCount: 0, progress: null, isBlock: false } as CanvasNode['data'];
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({ id, kind, parentId, data });
@@ -83,5 +83,26 @@ describe('collapsedIds', () => {
     const s = collapsedIds({ a: { x: 0, y: 0, collapsed: true }, b: { x: 0, y: 0 } });
     expect(s.has('a')).toBe(true);
     expect(s.has('b')).toBe(false);
+  });
+});
+
+describe('dragPositions', () => {
+  // Dragging one node used to save only that node; its unsaved siblings then counted as "fresh" in mergeLayout
+  // and were pushed to the right of it. A drag now pins every visible node where it is currently drawn.
+  it('pins unsaved nodes at their drawn position so a drag moves only the dragged node', () => {
+    const three = [n('a', 'node'), n('b', 'node'), n('c', 'node')];
+    const auto = { a: { x: 0, y: 0, width: 100, height: 50 }, b: { x: 150, y: 0, width: 100, height: 50 }, c: { x: 300, y: 0, width: 100, height: 50 } };
+    const drawn = mergeLayout(auto, {}, three);
+    const positions = dragPositions(drawn, {}, new Set(), 'a', { x: 0, y: 200 });
+    const after = mergeLayout(auto, positions, three);
+    expect(after.a).toMatchObject({ x: 0, y: 200 });
+    expect(after.b).toMatchObject({ x: 150, y: 0 });
+    expect(after.c).toMatchObject({ x: 300, y: 0 });
+  });
+
+  it('leaves already-saved nodes out and keeps collapsed flags', () => {
+    const drawn = { a: { x: 1, y: 1 }, b: { x: 2, y: 2 }, f: { x: 3, y: 3 } };
+    const positions = dragPositions(drawn, { b: { x: 2, y: 2 } }, new Set(['f']), 'a', { x: 9, y: 9 });
+    expect(positions).toEqual({ a: { x: 9, y: 9 }, f: { x: 3, y: 3, collapsed: true } });
   });
 });
