@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
@@ -224,6 +226,16 @@ describe('toFlowEdge flow styling', () => {
     const r = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', status: 'removed' }), 'edge-diff-removed');
     expect(r.className).toContain('edge-removed');
     expect(r.className).toContain('edge-diff-removed');
+  });
+});
+
+describe('merged step arrow without a colour', () => {
+  it('keeps edge-step and the CSS stroke has a grey fallback', () => {
+    const f = toFlowEdge(e({ id: 'agg:step:a->b', from: 'a', to: 'b', variant: 'step', stepNumbers: ['1', '2'] }));
+    expect(f.className).toContain('edge-step');
+    expect(f.style).not.toHaveProperty('--flow-color');
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.edge-step \.react-flow__edge-path\s*\{[^}]*var\(--flow-color,\s*#8a8f98\)/);
   });
 });
 
