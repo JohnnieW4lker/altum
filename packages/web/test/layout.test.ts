@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import type { CanvasNode } from '../src/model/canvas';
+import { autoLayout, collapsedIds, mergeLayout } from '../src/model/layout';
+
+const data = { name: '', nodeKind: null, status: 'existing', description: '', dimmed: false, hiddenClassCount: 0, progress: null, isBlock: false } as CanvasNode['data'];
+const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({ id, kind, parentId, data });
+const sizes = (x: CanvasNode) => (x.kind === 'frame' ? { width: 300, height: 200 } : { width: 100, height: 50 });
+
+const nodes = [n('f', 'frame'), n('a', 'node', 'f'), n('b', 'node', 'f')];
+
+describe('autoLayout', () => {
+  it('places siblings without overlap inside the frame', async () => {
+    const r = await autoLayout(nodes, [], sizes);
+    const { a, b, f } = r;
+    expect(a.x).toBeGreaterThanOrEqual(0);
+    expect(a.x + a.width).toBeLessThanOrEqual(f.width);
+    expect(b.y + b.height).toBeLessThanOrEqual(f.height);
+    const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    expect(overlap).toBe(false);
+  });
+
+  it('drops edges referencing unknown nodes and handles cross-hierarchy edges', async () => {
+    const all = [...nodes, n('g', 'frame'), n('c', 'node', 'g')];
+    const edge = (id: string, from: string, to: string) => ({ id, from, to, kinds: ['depends-on' as const], count: 1, status: null, violating: false });
+    const r = await autoLayout(all, [edge('e1', 'a', 'c'), edge('e2', 'a', 'nope')], sizes);
+    expect(Object.keys(r).sort()).toEqual(['a', 'b', 'c', 'f', 'g']);
+  });
+});
+
+describe('mergeLayout', () => {
+  const auto = { f: { x: 0, y: 0, width: 300, height: 200 }, a: { x: 10, y: 10, width: 100, height: 50 }, b: { x: 10, y: 80, width: 100, height: 50 } };
+
+  it('keeps saved positions exactly', () => {
+    const m = mergeLayout(auto, { a: { x: 500, y: 20 } }, nodes);
+    expect(m.a.x).toBe(500);
+    expect(m.a.y).toBe(20);
+  });
+
+  it('puts a new sibling right of the right-most saved sibling with a 40px gap', () => {
+    const m = mergeLayout(auto, { a: { x: 500, y: 20 } }, nodes);
+    expect(m.b.x).toBeGreaterThanOrEqual(500 + 100 + 40);
+  });
+
+  it('grows a parent to contain all children', () => {
+    const m = mergeLayout(auto, { f: { x: 0, y: 0 }, a: { x: 500, y: 20 } }, nodes);
+    expect(m.f.width! >= m.b.x + 100).toBe(true);
+    expect(m.f.width! >= 500 + 100).toBe(true);
+    expect(m.f.height! >= m.b.y + 50).toBe(true);
+  });
+});
+
+describe('collapsedIds', () => {
+  it('collects collapsed ids', () => {
+    const s = collapsedIds({ a: { x: 0, y: 0, collapsed: true }, b: { x: 0, y: 0 } });
+    expect(s.has('a')).toBe(true);
+    expect(s.has('b')).toBe(false);
+  });
+});
