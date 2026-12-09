@@ -14,7 +14,7 @@
 
 - `EDGE_KINDS` gains `'flow'`. Fields `flow`, `after`, `when` exist only on `kind: 'flow'` edges; `flow` required, trimmed, non-empty.
 - Validation errors: flow fields on non-flow edge; flow edge without `flow`; flow edge in the architecture map. Warnings: `after` missing / not a flow edge / other flow; `after` cycle. Invalid `after` ⇒ treated as a first step, never dropped.
-- Step numbers are computed, never stored: depth from first step (1-based); siblings (same `after`, or several first steps) get letters a, b, c… ordered by the step's creation revision (lowest `updatedRev` at add — use `updatedRev`, then id); descendants inherit their branch letters; nested fork appends a letter (3a → 4a → 5aa / 5ab).
+- Step numbers are computed, never stored: depth from first step (1-based); siblings (same `after`, or several first steps) get letters a, b, c… ordered by edge id (stable under edits); descendants inherit their branch letters; nested fork appends a letter (3a → 4a → 5aa / 5ab).
 - Flow mode only when the graph has ≥1 flow edge; otherwise the graph canvas renders exactly as before. Architecture map unchanged.
 - Step arrow label: `<number> <label>` plus ` [<when>]` when set (label part omitted when empty). Merged step arrow label: member numbers joined by ` · `.
 - Helper lines: dotted, unlabelled, no arrow colour; one per (helper, main) pair with any relation edge in either direction.

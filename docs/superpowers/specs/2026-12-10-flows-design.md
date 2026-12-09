@@ -62,7 +62,7 @@ Validation:
 
 Per flow, steps form a forest via `after`. A step's number is its depth (first steps = 1). When a step has more
 than one sibling (same `after`, or several first steps), siblings get letters a, b, c… in a stable order
-(updatedRev of creation, then id). Descendants keep their branch's letters; a fork nested inside a lettered
+(by edge id, so editing a step never re-letters its siblings). Descendants keep their branch's letters; a fork nested inside a lettered
 branch appends another letter (e.g. 3a → 4a → 5aa / 5ab). One function in core, `flowSteps(doc)`, returns per flow
 its ordered steps with numbers; web and the text outline both use it.
 
