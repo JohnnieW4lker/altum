@@ -72,8 +72,35 @@ export function collapsedIds(saved: SavedLayout): Set<string> {
 }
 
 /**
+ * Saved siblings may overlap once one of them is drawn bigger than when it was pinned (a closed box opened to its
+ * ELK size). Resolve that among the saved siblings: taken top-left first, each box that overlaps an earlier one
+ * moves right or down (whichever is shorter and allowed: right only if it starts at or right of the other's left
+ * edge, down only if at or below its top edge). Boxes only move right/down, so nothing above or left of a grown box,
+ * and nothing that does not overlap, moves. Drawn positions only: the saved layout is not changed.
+ */
+function pushApart(boxes: Box[]): void {
+  const order = [...boxes].sort((p, q) => p.x + p.y - (q.x + q.y) || p.y - q.y || p.x - q.x);
+  for (let i = 1; i < order.length; i++) {
+    const b = order[i];
+    for (let guard = 0; guard <= i; guard++) {
+      let moved = false;
+      for (let j = 0; j < i; j++) {
+        const a = order[j];
+        if (!(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)) continue;
+        const right = b.x >= a.x ? a.x + a.width + SIBLING_GAP - b.x : Infinity;
+        const down = b.y >= a.y ? a.y + a.height + SIBLING_GAP - b.y : Infinity;
+        if (right <= down) b.x += right; else b.y += down;
+        moved = true;
+      }
+      if (!moved) break;
+    }
+  }
+}
+
+/**
  * Saved positions win. Nodes without one keep their auto position but are shifted to the right of the right-most
- * saved sibling (40px gap). Parents grow (never shrink) to contain their children.
+ * saved sibling (40px gap). Saved siblings a grown box would overlap are pushed right/down (`pushApart`). Parents
+ * grow (never shrink) to contain their children.
  */
 export function mergeLayout(
   auto: Record<string, Box>,
@@ -82,31 +109,42 @@ export function mergeLayout(
 ): Record<string, MergedBox> {
   const present = nodes.filter((n) => Object.hasOwn(auto, n.id));
   const ids = new Set(present.map((n) => n.id));
-  const parentOf = (n: CanvasNode) => (n.parentId !== undefined && ids.has(n.parentId) ? n.parentId : null);
-  const depthOf = (n: CanvasNode) => {
-    let d = 0; let cur = parentOf(n); const seen = new Set<string>([n.id]);
-    while (cur !== null && !seen.has(cur)) { seen.add(cur); d++; cur = parentOf(present.find((p) => p.id === cur)!); }
-    return d;
-  };
-  const depth = new Map(present.map((n) => [n.id, depthOf(n)]));
+  const parentOf = new Map<string, string | null>(
+    present.map((n) => [n.id, n.parentId !== undefined && ids.has(n.parentId) ? n.parentId : null]),
+  );
+  const depth = new Map<string, number>();
+  for (const n of present) {
+    let d = 0; let cur = parentOf.get(n.id)!; const seen = new Set<string>([n.id]);
+    while (cur !== null && !seen.has(cur)) { seen.add(cur); d++; cur = parentOf.get(cur)!; }
+    depth.set(n.id, d);
+  }
   const maxDepth = Math.max(0, ...depth.values());
 
   const out: Record<string, Box> = {};
   for (const n of present) out[n.id] = { ...auto[n.id] };
 
-  const childrenOf = (pid: string | null) => present.filter((n) => parentOf(n) === pid);
+  const kidsOf = new Map<string | null, CanvasNode[]>();
+  const byDepth: CanvasNode[][] = Array.from({ length: maxDepth + 1 }, () => []);
+  for (const n of present) {
+    const k = parentOf.get(n.id)!;
+    const list = kidsOf.get(k);
+    if (list === undefined) kidsOf.set(k, [n]); else list.push(n);
+    byDepth[depth.get(n.id)!].push(n);
+  }
   const hasSaved = (id: string) => Object.hasOwn(saved, id);
 
   for (let d = maxDepth; d >= 0; d--) {
-    const level = present.filter((n) => depth.get(n.id) === d);
+    const level = byDepth[d];
     const groups = new Map<string | null, CanvasNode[]>();
     for (const n of level) {
-      const k = parentOf(n);
-      groups.set(k, [...(groups.get(k) ?? []), n]);
+      const k = parentOf.get(n.id)!;
+      const list = groups.get(k);
+      if (list === undefined) groups.set(k, [n]); else list.push(n);
     }
     for (const sibs of groups.values()) {
       const savedSibs = sibs.filter((s) => hasSaved(s.id));
       for (const s of savedSibs) { out[s.id].x = saved[s.id].x; out[s.id].y = saved[s.id].y; }
+      pushApart(savedSibs.map((s) => out[s.id]));
       const fresh = sibs.filter((s) => !hasSaved(s.id));
       if (savedSibs.length > 0 && fresh.length > 0) {
         const right = Math.max(...savedSibs.map((s) => out[s.id].x + out[s.id].width));
@@ -115,9 +153,9 @@ export function mergeLayout(
       }
     }
     // Grow the parents of this level's nodes now that all their children are placed.
-    const parents = new Set(level.map(parentOf).filter((p): p is string => p !== null));
+    const parents = new Set(level.map((n) => parentOf.get(n.id)!).filter((p): p is string => p !== null));
     for (const p of parents) {
-      const kids = childrenOf(p);
+      const kids = kidsOf.get(p)!;
       const dx = Math.max(0, PARENT_PADDING - Math.min(...kids.map((k) => out[k.id].x)));
       const dy = Math.max(0, FRAME_HEADER_PAD - Math.min(...kids.map((k) => out[k.id].y)));
       if (dx > 0 || dy > 0) for (const k of kids) { out[k.id].x += dx; out[k.id].y += dy; }

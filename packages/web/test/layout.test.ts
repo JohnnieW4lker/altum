@@ -106,3 +106,32 @@ describe('dragPositions', () => {
     expect(positions).toEqual({ a: { x: 9, y: 9 }, f: { x: 3, y: 3, collapsed: true } });
   });
 });
+
+describe('mergeLayout: an opened box pushes saved siblings out of its way', () => {
+  // `a` was pinned closed (220 wide) next to `b`; opened, ELK gives it its open size and it would draw over `b` and `d`.
+  const four = [n('a', 'frame'), n('b', 'node'), n('c', 'node'), n('d', 'node'), n('a1', 'node', 'a')];
+  const auto = {
+    a: { x: 0, y: 0, width: 500, height: 300 }, a1: { x: 20, y: 60, width: 100, height: 50 },
+    b: { x: 0, y: 0, width: 100, height: 50 }, c: { x: 0, y: 0, width: 100, height: 50 }, d: { x: 0, y: 0, width: 100, height: 50 },
+  };
+  const saved = { a: { x: 0, y: 200 }, b: { x: 260, y: 200 }, c: { x: 0, y: 0 }, d: { x: 0, y: 450 } };
+  const overlaps = (p: { x: number; y: number; width?: number; height?: number }, q: typeof p) =>
+    p.x < q.x + q.width! && q.x < p.x + p.width! && p.y < q.y + q.height! && q.y < p.y + p.height!;
+
+  it('shifts the right neighbour right by at least the overlap, the one below down, and leaves the one above', () => {
+    const m = mergeLayout(auto, saved, four);
+    expect(m.a).toMatchObject({ x: 0, y: 200, width: 500, height: 300 });
+    expect(m.b.y).toBe(200);
+    expect(m.b.x).toBeGreaterThanOrEqual(260 + (500 - 260));
+    expect(m.c).toMatchObject({ x: 0, y: 0 });
+    expect(m.d.x).toBe(0);
+    expect(m.d.y).toBeGreaterThanOrEqual(500);
+    for (const [p, q] of [['a', 'b'], ['a', 'c'], ['a', 'd'], ['b', 'd']]) expect(overlaps(m[p], m[q])).toBe(false);
+  });
+
+  it('does not move siblings that do not overlap, and keeps saved positions themselves untouched', () => {
+    const m = mergeLayout(auto, { ...saved, b: { x: 800, y: 200 } }, four);
+    expect(m.b).toMatchObject({ x: 800, y: 200 });
+    expect(saved.b).toEqual({ x: 260, y: 200 });
+  });
+});
