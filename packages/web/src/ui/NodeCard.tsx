@@ -1,0 +1,48 @@
+import type { CanvasNode } from '../model/canvas';
+import { KindIcon } from './KindIcon';
+
+export type NodeCardData = CanvasNode['data'] & {
+  /** Render as a container header (children are separate React Flow nodes laid over it). */
+  frame?: boolean;
+  collapsed?: boolean;
+  /** Descendants hidden by collapsing this node. */
+  hiddenCount?: number;
+  onToggleCollapse?: () => void;
+  onOpen?: () => void;
+};
+
+export function NodeCard({ data, highlighted = false }: { data: NodeCardData; highlighted?: boolean }) {
+  const firstLine = data.description.split('\n')[0];
+  const removed = data.status === 'removed';
+  const cls = [
+    'node-card', `status-${data.status}`, data.isBlock ? 'block' : '', data.frame ? 'frame' : '',
+    data.dimmed ? 'dimmed' : '', highlighted ? 'highlighted' : '', removed ? 'removed' : '',
+  ].filter(Boolean).join(' ');
+  const classes = data.hiddenClassCount;
+  return (
+    <div className={cls} onDoubleClick={data.onOpen}>
+      <div className="node-card-head">
+        <KindIcon kind={data.nodeKind} />
+        <span className="node-card-name" style={removed ? { textDecoration: 'line-through' } : undefined}>{data.name}</span>
+        {data.progress !== null && data.progress.total > 0 && (
+          <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>
+        )}
+        {data.isBlock && !data.frame && !data.collapsed && (
+          <button type="button" className="node-card-expand nodrag nopan" aria-label={`Open ${data.name}`} onClick={data.onOpen}>+</button>
+        )}
+        {data.onToggleCollapse !== undefined && (
+          <button
+            type="button" className="node-card-collapse nodrag nopan"
+            aria-label={`${data.collapsed ? 'Expand' : 'Collapse'} ${data.name}`}
+            onClick={(e) => { e.stopPropagation(); data.onToggleCollapse?.(); }}
+          >
+            {data.collapsed ? '+' : '−'}
+          </button>
+        )}
+      </div>
+      {firstLine !== '' && <div className="node-card-desc">{firstLine}</div>}
+      {data.collapsed && data.hiddenCount !== undefined && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
+      {!data.collapsed && classes > 0 && <div className="node-card-meta">{classes} {classes === 1 ? 'class' : 'classes'}</div>}
+    </div>
+  );
+}

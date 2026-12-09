@@ -40,3 +40,42 @@ html, body, #root { height: 100%; margin: 0; }
 .chat-graph { font-size: 13px; }
 .no-graph { opacity: 0.5; }
 .error { color: #b3261e; }
+
+/* graph screen */
+.graph-screen { display: flex; flex-direction: column; height: 100%; }
+.graph-loading, .graph-error { padding: 24px; }
+.graph-header { padding: 8px 16px; border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent); }
+.graph-header-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.graph-header h1 { font-size: 16px; margin: 0; font-family: ui-monospace, monospace; }
+.graph-base, .graph-rev, .graph-chats { font-size: 12px; opacity: 0.7; }
+.graph-progress { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.live-indicator { font-size: 12px; }
+.live-indicator.live { color: #2a9d5c; }
+.live-indicator.offline { color: #b3261e; }
+.violations-toggle { color: #b3261e; }
+.violation-list { margin: 8px 0 0; padding-left: 20px; font-size: 13px; color: #b3261e; }
+.graph-toolbar { display: flex; align-items: center; gap: 16px; padding: 6px 16px; font-size: 13px; }
+.breadcrumb button { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+.graph-canvas { position: relative; flex: 1; min-height: 0; }
+.canvas-tools { position: absolute; top: 8px; right: 8px; z-index: 5; }
+
+/* node cards */
+.node-card { box-sizing: border-box; width: 100%; height: 100%; padding: 6px 8px; border: 1.5px solid #8a8f98; border-radius: 6px; background: Canvas; color: CanvasText; font-size: 12px; overflow: hidden; }
+.node-card.frame { background: color-mix(in srgb, currentColor 4%, transparent); }
+.node-card.block { border-style: dashed; }
+.node-card.dimmed { opacity: 0.45; }
+.node-card.highlighted { box-shadow: 0 0 0 3px #f5a623; }
+.node-card.removed { opacity: 0.6; }
+.node-card.status-done { border-color: #2a9d5c; }
+.node-card.status-in-progress { border-color: #3b82f6; }
+.node-card.status-proposed, .node-card.status-approved { border-color: #a78bfa; }
+.node-card.status-missing { border-color: #e5484d; }
+.node-card.status-existing { border-color: #8a8f98; }
+.node-card-head { display: flex; align-items: center; gap: 6px; }
+.node-card-name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-card-desc { margin-top: 2px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-card-meta, .node-card-progress { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.node-card button { font: inherit; padding: 0 5px; cursor: pointer; }
+.kind-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; background: color-mix(in srgb, currentColor 15%, transparent); font-size: 10px; font-weight: 700; }
+.react-flow__edge.edge-violating .react-flow__edge-path { stroke: #e5484d; }
+.markdown p { margin: 0 0 8px; }
