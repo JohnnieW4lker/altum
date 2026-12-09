@@ -46,22 +46,33 @@ function TextField({ label, value, multiline = false, commit }: {
 
   const shown = draft ?? value;
   const inflight = useRef(false);
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const latestValue = useRef(value);
+  latestValue.current = value;
+  const sent = useRef<string | null>(null);
   const run = async () => {
-    if (draft === null || inflight.current) return;
-    if (draft === value) { setDraft(null); setFailed(false); return; }
-    if (committed && !failed) return;
+    if (inflight.current) return; // the loop below picks up anything typed meanwhile
     inflight.current = true;
     try {
-      const ok = await commit(draft);
-      setFailed(!ok);
-      setCommitted(ok);
+      for (;;) {
+        const d = latestDraft.current;
+        if (d === null) return;
+        if (d === latestValue.current) { setDraft(null); setFailed(false); return; }
+        if (sent.current === d) return;
+        const ok = await commit(d);
+        if (!ok) { setFailed(true); setCommitted(false); return; }
+        sent.current = d;
+        if (latestDraft.current === d) { setFailed(false); setCommitted(true); return; }
+        setFailed(false); // newer text was typed while saving: send it too
+      }
     } finally {
       inflight.current = false;
     }
   };
-  const edit = (text: string) => { setDraft(text); setFailed(false); setCommitted(false); };
+  const edit = (text: string) => { sent.current = null; setDraft(text); setFailed(false); setCommitted(false); };
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Escape') { setDraft(null); setFailed(false); setCommitted(false); return; }
+    if (e.key === 'Escape') { sent.current = null; setDraft(null); setFailed(false); setCommitted(false); return; }
     if (e.key === 'Enter' && !(multiline && e.shiftKey)) { e.preventDefault(); void run(); }
   };
   const id = `sp-${label.replace(/\W+/g, '-').toLowerCase()}`;
@@ -175,15 +186,26 @@ function DetailsEditor({ details, onCommit }: { details: Details | undefined; on
     }
     return Object.keys(out).length === 0 ? null : out;
   };
-  const commit = (r: typeof rows) => {
-    const next = build(r);
-    if (JSON.stringify(next) === JSON.stringify(details ?? null)) { setDirty(false); setFailed(false); return; }
-    if (inflight.current) return;
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const detailsRef = useRef(details);
+  detailsRef.current = details;
+  const commit = async () => {
+    if (inflight.current) return; // the loop below re-checks the rows after the request settles
     inflight.current = true;
-    onCommit(next).then(
-      (ok) => { setFailed(!ok); setDirty(!ok); },
-      () => { setFailed(true); },
-    ).finally(() => { inflight.current = false; });
+    try {
+      for (;;) {
+        const snap = rowsRef.current;
+        const next = build(snap);
+        if (JSON.stringify(next) === JSON.stringify(detailsRef.current ?? null)) { setDirty(false); setFailed(false); return; }
+        let ok = false;
+        try { ok = (await onCommit(next)) !== false; } catch { ok = false; }
+        if (!ok) { setFailed(true); return; }
+        if (JSON.stringify(rowsRef.current) === JSON.stringify(snap)) { setDirty(false); setFailed(false); return; }
+      }
+    } finally {
+      inflight.current = false;
+    }
   };
   const setResp = (i: number, v: string) => { setDirty(true); setRows((r) => ({ ...r, responsibilities: r.responsibilities.map((x, j) => (j === i ? v : x)) })); };
   const setCell = (key: 'methods' | 'fields', i: number, col: string, v: string) =>
@@ -191,10 +213,11 @@ function DetailsEditor({ details, onCommit }: { details: Details | undefined; on
   const remove = (key: keyof typeof rows, i: number) => {
     const next = { ...rows, [key]: (rows[key] as unknown[]).filter((_, j) => j !== i) } as typeof rows;
     setDirty(true);
+    rowsRef.current = next;
     setRows(next);
-    commit(next);
+    void commit();
   };
-  const blurCommit = () => commit(rows);
+  const blurCommit = () => { void commit(); };
 
   return (
     <details

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeRecord } from '@altum/core';
@@ -160,6 +160,42 @@ describe('SidePanel node', () => {
     fireEvent.blur(name);
     expect(onApply).toHaveBeenCalledTimes(1);
     resolve(undefined);
+  });
+
+  it('text typed while the first commit is pending is sent after it resolves', async () => {
+    const resolvers: Array<(v: unknown) => void> = [];
+    const onApply = vi.fn().mockImplementation(() => new Promise((r) => { resolvers.push(r); }));
+    render(<SidePanel node={gateway} doc={graph} archMap={map} onApply={onApply} />);
+    const name = screen.getByLabelText('Name') as HTMLInputElement;
+    await userEvent.type(name, 'X{Enter}');
+    await userEvent.type(name, 'Y');
+    fireEvent.blur(name);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    await act(async () => { resolvers[0](undefined); });
+    await waitFor(() => expect(onApply).toHaveBeenCalledTimes(2));
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateNode', id: 'Gateway', set: { name: 'GatewayXY' } }]);
+    expect(name.value).toBe('GatewayXY');
+    await act(async () => { resolvers[1](undefined); });
+  });
+
+  it('details edited while a commit is pending are re-sent and survive a reload', async () => {
+    const resolvers: Array<(v: unknown) => void> = [];
+    const onApply = vi.fn().mockImplementation(() => new Promise((r) => { resolvers.push(r); }));
+    const { rerender } = render(<SidePanel node={gateway} doc={graph} archMap={map} onApply={onApply} />);
+    await userEvent.click(screen.getByText('Details'));
+    await userEvent.click(screen.getByRole('button', { name: 'Add responsibility' }));
+    await userEvent.type(screen.getByLabelText('Responsibility 1'), 'One');
+    await userEvent.tab();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    await userEvent.type(screen.getByLabelText('Responsibility 1'), 'Two');
+    await userEvent.tab();
+    expect(onApply).toHaveBeenCalledTimes(1);
+    await act(async () => { resolvers[0](undefined); });
+    await waitFor(() => expect(onApply).toHaveBeenCalledTimes(2));
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateNode', id: 'Gateway', set: { details: { responsibilities: ['OneTwo'] } } }]);
+    rerender(<SidePanel node={{ ...gateway, details: { responsibilities: ['Other'] } }} doc={{ ...graph, revision: 5 }} archMap={map} onApply={onApply} />);
+    expect((screen.getByLabelText('Responsibility 1') as HTMLInputElement).value).toBe('OneTwo');
+    await act(async () => { resolvers[1](undefined); });
   });
 
   it('details: a failed commit keeps the rows, marks not saved, survives a reload; Escape reverts', async () => {
