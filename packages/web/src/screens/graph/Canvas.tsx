@@ -10,6 +10,7 @@ import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasEdge, type Ca
 import { flowLayout } from '../../model/flowLayout';
 import { hideNodes, loadHidden, saveHidden } from '../../model/filter';
 import { Legend } from './Legend';
+import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
@@ -405,7 +406,15 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
-  const selectedEdge = edit?.selected?.kind === 'edge' ? edit.selected.id : null;
+  const selectedEdge0 = edit?.selected?.kind === 'edge' ? edit.selected.id : null;
+  // Flow navigator: the shown steps in reading order. With editing, the current step is the selected step; in a
+  // read-only view it is kept here (and highlighted like a selection).
+  const navList = useMemo(() => (model.mode === 'flows' && !isMap ? navSteps(model) : []), [model, isMap]);
+  const [navLocal, setNavLocal] = useState<string | null>(null);
+  const navCurrent = edit !== undefined
+    ? (selectedEdge0 !== null && navList.some((x) => x.id === selectedEdge0) ? selectedEdge0 : null)
+    : (navLocal !== null && navList.some((x) => x.id === navLocal) ? navLocal : null);
+  const selectedEdge = selectedEdge0 ?? (edit === undefined ? navCurrent : null);
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
     const offsets = pairOffsets(drawn);
@@ -520,6 +529,15 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     edit.onAddAt(undefined);
   }, [edit]);
 
+  /** Go to a step: select it (or remember it, read-only) and centre the view on both of its drawn ends. */
+  const goToStep = useCallback((id: string) => {
+    if (edit !== undefined) edit.onSelect({ kind: 'edge', id }); else setNavLocal(id);
+    const drawn = vis.edges.find((e) => e.id === id || (e.memberIds ?? []).includes(id));
+    if (drawn !== undefined) {
+      void rf.fitView({ nodes: [{ id: drawn.from }, { id: drawn.to }], padding: 0.35, duration: 400, maxZoom: 1.1 });
+    }
+  }, [edit, vis.edges, rf]);
+
   return (
     <div className="graph-canvas">
       <div className="canvas-tools">
@@ -570,6 +588,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         <Controls showInteractive={false} />
       </ReactFlow>
       </FloatingGeometry.Provider>
+      {navList.length > 0 && <FlowNavigator steps={navList} current={navCurrent} onGo={goToStep} />}
     </div>
   );
 }
