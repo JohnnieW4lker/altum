@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
-import { assignLanes, detourRoute, obstaclesFor, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
+import { assignLanes, detourRoute, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, pairOffsets } from '../src/screens/graph/floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
@@ -303,6 +303,39 @@ describe('obstacle routing', () => {
     expect(lanes.get('y')).toBe(0);
     expect(lanes.get('z')).toBe(1);
     expect(lanes.has('clear')).toBe(false);
+  });
+});
+
+describe('demo shape: stacked layers', () => {
+  // Application (y0) / Domain (y450) / Infrastructure (y900), children at parent-relative positions.
+  const nodes = [
+    { id: 'app', parentId: undefined }, { id: 'dom', parentId: undefined }, { id: 'inf', parentId: undefined },
+    { id: 'PlaceOrder', parentId: 'app' }, { id: 'Order', parentId: 'dom' }, { id: 'payments', parentId: 'inf' }, { id: 'Stripe', parentId: 'payments' },
+  ];
+  const boxes = {
+    app: { x: 0, y: 0, width: 300, height: 200 }, dom: { x: 0, y: 450, width: 300, height: 200 }, inf: { x: 0, y: 900, width: 300, height: 260 },
+    PlaceOrder: { x: 100, y: 120 }, Order: { x: 100, y: 85 }, payments: { x: 20, y: 40, width: 260, height: 200 }, Stripe: { x: 40, y: 100 },
+  };
+  const size = () => ({ width: 200, height: 72 });
+  const { rects, parentOf } = layoutGeometry(nodes, boxes, size);
+
+  it('accumulates parent offsets into absolute rects', () => {
+    expect(rects.get('Order')).toMatchObject({ x: 100, y: 535, width: 200, height: 72 });
+    expect(rects.get('Stripe')).toMatchObject({ x: 60, y: 1040 });
+  });
+  it('PlaceOrder -> Stripe detours around the Domain layer; ancestors are no obstacles', () => {
+    const obs = obstaclesFor(parentOf, 'PlaceOrder', 'Stripe');
+    expect(obs).toContain('dom');
+    expect(obs).toContain('Order');
+    expect(obs).not.toContain('app');
+    expect(obs).not.toContain('payments');
+    const route = detourRoute(rects.get('PlaceOrder')!, rects.get('Stripe')!, obs.map((id) => rects.get(id)!), 0)!;
+    expect(route).not.toBeNull();
+    expect(route.points[1].x).toBeGreaterThan(300); // outside the layer frames
+  });
+  it('lanes are assigned to both detouring arrows', () => {
+    const lanes = assignLanes([{ id: 'refund', from: 'PlaceOrder', to: 'Stripe' }, { id: '3b', from: 'Stripe', to: 'PlaceOrder' }], rects, parentOf);
+    expect([...lanes.entries()].sort()).toEqual([['3b', 0], ['refund', 1]]);
   });
 });
 

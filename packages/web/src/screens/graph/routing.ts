@@ -1,4 +1,5 @@
 import { facingSides, type Rect } from './floating';
+export type { Rect };
 
 export interface Pt { x: number; y: number }
 export type LaneSide = 'right' | 'left' | 'top' | 'bottom';
@@ -125,4 +126,26 @@ export function roundedPath(points: readonly Pt[], radius = CORNER): string {
   }
   const last = points[points.length - 1];
   return `${d} L ${last.x} ${last.y}`;
+}
+
+/** Absolute rectangles and parent index of the laid-out nodes (layout positions are relative to the parent box). */
+export function layoutGeometry(
+  nodes: readonly { id: string; parentId?: string }[],
+  boxes: Readonly<Record<string, { x: number; y: number; width?: number; height?: number }>>,
+  sizeOf: (n: never) => { width: number; height: number },
+): { rects: Map<string, Rect>; parentOf: Map<string, string | undefined> } {
+  const byNode = new Map(nodes.map((n) => [n.id, n]));
+  const absOf = (id: string, depth = 0): Pt => {
+    const b = boxes[id], parent = byNode.get(id)?.parentId;
+    if (parent === undefined || !byNode.has(parent) || !Object.hasOwn(boxes, parent) || depth > 50) return { x: b.x, y: b.y };
+    const p = absOf(parent, depth + 1);
+    return { x: p.x + b.x, y: p.y + b.y };
+  };
+  const rects = new Map<string, Rect>();
+  for (const n of nodes) {
+    if (!Object.hasOwn(boxes, n.id)) continue;
+    const size = sizeOf(n as never), p = absOf(n.id);
+    rects.set(n.id, { ...p, width: boxes[n.id].width ?? size.width, height: boxes[n.id].height ?? size.height });
+  }
+  return { rects, parentOf: new Map(nodes.map((n) => [n.id, n.parentId])) };
 }
