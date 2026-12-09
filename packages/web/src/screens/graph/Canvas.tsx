@@ -7,7 +7,7 @@ import '@xyflow/react/dist/style.css';
 import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
 import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasNode } from '../../model/canvas';
-import { autoLayout, dragPositions, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
+import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
@@ -147,9 +147,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   }, [isMap, model, hasKids, saved, defaults, readOnly, pastToggles, revealed]);
   const vis = useMemo(() => collapseModel(model, collapsed, changed), [model, collapsed, changed]);
 
+  const [spacing, setSpacing] = useState<Spacing>(loadSpacing);
+  const gap = SPACING[spacing];
   const sig = useMemo(
-    () => JSON.stringify([key, vis.nodes.map((n) => [n.id, n.parentId, n.kind]), vis.edges.map((e) => [e.from, e.to])]),
-    [key, vis],
+    () => JSON.stringify([key, gap, vis.nodes.map((n) => [n.id, n.parentId, n.kind]), vis.edges.map((e) => [e.from, e.to])]),
+    [key, gap, vis],
   );
   const visRef = useRef(vis);
   visRef.current = vis;
@@ -159,16 +161,16 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   useEffect(() => {
     let live = true;
     const { nodes, edges } = visRef.current;
-    autoLayout(nodes, edges, sizeOf).then(
+    autoLayout(nodes, edges, sizeOf, gap).then(
       (boxes) => { if (live) setAuto({ sig, boxes }); },
       (e: unknown) => { if (live) onError?.(e instanceof Error ? e.message : String(e)); },
     );
     return () => { live = false; };
-  }, [sig, onError]);
+  }, [sig, gap, onError]);
 
   const merged = useMemo(
-    () => (auto !== null && auto.sig === sig ? mergeLayout(auto.boxes, saved, vis.nodes) : null),
-    [auto, sig, saved, vis.nodes],
+    () => (auto !== null && auto.sig === sig ? mergeLayout(auto.boxes, saved, vis.nodes, gap) : null),
+    [auto, sig, saved, vis.nodes, gap],
   );
 
   const persist = useCallback((positions: Positions, local: SavedLayout): Promise<void> => {
@@ -261,7 +263,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const tidy = useCallback(async () => {
     try {
       const { nodes, edges } = visRef.current;
-      const boxes = await autoLayout(nodes, edges, sizeOf);
+      const boxes = await autoLayout(nodes, edges, sizeOf, gap);
       const positions: Positions = {};
       for (const id of Object.keys(boxes)) {
         positions[id] = { x: boxes[id].x, y: boxes[id].y, ...(collapsedRef.current.has(id) ? { collapsed: true } : {}) };
@@ -271,7 +273,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     } catch (e) {
       onError?.(e instanceof Error ? e.message : String(e));
     }
-  }, [persist, sig, onError]);
+  }, [persist, sig, gap, onError]);
 
   // A focus that is not a visible box (closed away inside another box) dims and fits nothing.
   const focusShown = focus !== null && vis.nodes.some((n) => n.id === focus);
@@ -420,6 +422,17 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   return (
     <div className="graph-canvas">
       <div className="canvas-tools">
+        <label className="canvas-spacing">Spacing{' '}
+        <select
+          value={spacing}
+          title="Space between boxes. Boxes you placed keep their spot; Tidy re-spaces them."
+          onChange={(ev) => { const v = ev.target.value as Spacing; saveSpacing(v); setSpacing(v); }}
+        >
+          <option value="compact">Compact</option>
+          <option value="normal">Normal</option>
+          <option value="roomy">Roomy</option>
+        </select>
+        </label>
         {!readOnly && <button type="button" onClick={() => { void tidy(); }}>Tidy</button>}
       </div>
       <ReactFlow

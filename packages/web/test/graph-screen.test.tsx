@@ -409,6 +409,30 @@ describe('GraphScreen', () => {
     expect(positions.payments).toEqual({ x: expect.any(Number), y: expect.any(Number), collapsed: true });
   });
 
+  it('Spacing choice is remembered, spreads Tidy wider, and ignores junk', async () => {
+    const spread = (pos: Record<string, { x: number; y: number }>) =>
+      Math.max(...Object.values(pos).map((p) => p.x + p.y));
+    localStorage.setItem('altum.spacing', 'huge');
+    renderScreen();
+    await screen.findByText('Payment integration');
+    const select = screen.getByRole('combobox', { name: 'Spacing' }) as HTMLSelectElement;
+    expect(select.value).toBe('normal');
+    await userEvent.selectOptions(select, 'compact');
+    await userEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    await waitFor(() => expect(h.layout).toHaveBeenCalledTimes(1));
+    const compact = spread(h.layout.mock.calls[0][3]);
+    await userEvent.selectOptions(select, 'roomy');
+    expect(localStorage.getItem('altum.spacing')).toBe('roomy');
+    await userEvent.click(screen.getByRole('button', { name: 'Tidy' }));
+    await waitFor(() => expect(h.layout).toHaveBeenCalledTimes(2));
+    expect(spread(h.layout.mock.calls[1][3])).toBeGreaterThan(compact);
+    cleanup();
+    renderScreen();
+    await screen.findByText('Payment integration');
+    expect((screen.getByRole('combobox', { name: 'Spacing' }) as HTMLSelectElement).value).toBe('roomy');
+    localStorage.removeItem('altum.spacing');
+  });
+
   it('Archive calls graphState and reloads', async () => {
     renderScreen();
     await userEvent.click(await screen.findByRole('button', { name: 'Archive' }));

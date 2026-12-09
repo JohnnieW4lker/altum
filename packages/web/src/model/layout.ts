@@ -7,7 +7,25 @@ export interface SavedPos { x: number; y: number; collapsed?: boolean }
 export type SavedLayout = Record<string, SavedPos>;
 export type MergedBox = { x: number; y: number; width?: number; height?: number };
 
-const SIBLING_GAP = 40;
+export type Spacing = 'compact' | 'normal' | 'roomy';
+/** Gap in px between neighbouring boxes; boxes in successive layers get 1.5× that. */
+export const SPACING: Record<Spacing, number> = { compact: 30, normal: 60, roomy: 100 };
+const SPACING_KEY = 'altum.spacing';
+
+/** The user's spacing choice, kept in this browser for every graph. */
+export function loadSpacing(): Spacing {
+  try {
+    const v = localStorage.getItem(SPACING_KEY);
+    return v !== null && Object.hasOwn(SPACING, v) ? (v as Spacing) : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+export function saveSpacing(s: Spacing): void {
+  try { localStorage.setItem(SPACING_KEY, s); } catch { /* storage unavailable: choice lasts this page only */ }
+}
+
 const PARENT_PADDING = 20;
 /** Top inset inside a frame, reserved for its header row (kind icon, name, description, progress). */
 export const FRAME_HEADER_PAD = 56;
@@ -19,7 +37,9 @@ export async function autoLayout(
   nodes: CanvasNode[],
   edges: CanvasEdge[],
   sizes: (n: CanvasNode) => { width: number; height: number },
+  gap: number = SPACING.normal,
 ): Promise<Record<string, Box>> {
+  const spacing = { 'elk.spacing.nodeNode': String(gap), 'elk.layered.spacing.nodeNodeBetweenLayers': String(Math.round(gap * 1.5)) };
   const known = new Set(nodes.map((n) => n.id));
   const elkNodes = new Map<string, ElkNode>();
   for (const n of nodes) {
@@ -33,8 +53,7 @@ export async function autoLayout(
       'elk.direction': 'DOWN',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       'elk.padding': `[top=${PARENT_PADDING},left=${PARENT_PADDING},bottom=${PARENT_PADDING},right=${PARENT_PADDING}]`,
-      'elk.spacing.nodeNode': '30',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '50',
+      ...spacing,
     },
     children: [],
     edges: [],
@@ -44,7 +63,7 @@ export async function autoLayout(
     const parent = n.parentId !== undefined && known.has(n.parentId) && n.parentId !== n.id ? elkNodes.get(n.parentId)! : root;
     (parent.children ??= []).push(e);
   }
-  for (const e of elkNodes.values()) if ((e.children?.length ?? 0) > 0) e.layoutOptions = { 'elk.padding': FRAME_PADDING };
+  for (const e of elkNodes.values()) if ((e.children?.length ?? 0) > 0) e.layoutOptions = { 'elk.padding': FRAME_PADDING, ...spacing };
   // Guard against parent cycles: anything not reachable from root would be silently lost.
   const reachable = new Set<string>();
   const walk = (e: ElkNode) => { for (const c of e.children ?? []) { reachable.add(c.id); walk(c); } };
@@ -78,7 +97,7 @@ export function collapsedIds(saved: SavedLayout): Set<string> {
  * edge, down only if at or below its top edge). Boxes only move right/down, so nothing above or left of a grown box,
  * and nothing that does not overlap, moves. Drawn positions only: the saved layout is not changed.
  */
-function pushApart(boxes: Box[]): void {
+function pushApart(boxes: Box[], gap: number): void {
   const order = [...boxes].sort((p, q) => p.x + p.y - (q.x + q.y) || p.y - q.y || p.x - q.x);
   for (let i = 1; i < order.length; i++) {
     const b = order[i];
@@ -87,8 +106,8 @@ function pushApart(boxes: Box[]): void {
       for (let j = 0; j < i; j++) {
         const a = order[j];
         if (!(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height)) continue;
-        const right = b.x >= a.x ? a.x + a.width + SIBLING_GAP - b.x : Infinity;
-        const down = b.y >= a.y ? a.y + a.height + SIBLING_GAP - b.y : Infinity;
+        const right = b.x >= a.x ? a.x + a.width + gap - b.x : Infinity;
+        const down = b.y >= a.y ? a.y + a.height + gap - b.y : Infinity;
         if (right <= down) b.x += right; else b.y += down;
         moved = true;
       }
@@ -99,13 +118,14 @@ function pushApart(boxes: Box[]): void {
 
 /**
  * Saved positions win. Nodes without one keep their auto position but are shifted to the right of the right-most
- * saved sibling (40px gap). Saved siblings a grown box would overlap are pushed right/down (`pushApart`). Parents
+ * saved sibling (by `gap`). Saved siblings a grown box would overlap are pushed right/down (`pushApart`). Parents
  * grow (never shrink) to contain their children.
  */
 export function mergeLayout(
   auto: Record<string, Box>,
   saved: SavedLayout,
   nodes: CanvasNode[],
+  gap: number = SPACING.normal,
 ): Record<string, MergedBox> {
   const present = nodes.filter((n) => Object.hasOwn(auto, n.id));
   const ids = new Set(present.map((n) => n.id));
@@ -144,12 +164,12 @@ export function mergeLayout(
     for (const sibs of groups.values()) {
       const savedSibs = sibs.filter((s) => hasSaved(s.id));
       for (const s of savedSibs) { out[s.id].x = saved[s.id].x; out[s.id].y = saved[s.id].y; }
-      pushApart(savedSibs.map((s) => out[s.id]));
+      pushApart(savedSibs.map((s) => out[s.id]), gap);
       const fresh = sibs.filter((s) => !hasSaved(s.id));
       if (savedSibs.length > 0 && fresh.length > 0) {
         const right = Math.max(...savedSibs.map((s) => out[s.id].x + out[s.id].width));
         const minX = Math.min(...fresh.map((s) => auto[s.id].x));
-        for (const s of fresh) out[s.id].x = right + SIBLING_GAP + (auto[s.id].x - minX);
+        for (const s of fresh) out[s.id].x = right + gap + (auto[s.id].x - minX);
       }
     }
     // Grow the parents of this level's nodes now that all their children are placed.

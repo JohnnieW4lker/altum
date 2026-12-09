@@ -1,12 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasNode } from '../src/model/canvas';
-import { FRAME_HEADER_PAD, autoLayout, collapsedIds, dragPositions, mergeLayout } from '../src/model/layout';
+import { FRAME_HEADER_PAD, SPACING, autoLayout, collapsedIds, dragPositions, mergeLayout } from '../src/model/layout';
 
 const data = { name: '', nodeKind: null, status: 'existing', description: '', dimmed: false, hiddenClassCount: 0, progress: null, isBlock: false } as CanvasNode['data'];
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({ id, kind, parentId, data });
 const sizes = (x: CanvasNode) => (x.kind === 'frame' ? { width: 300, height: 200 } : { width: 100, height: 50 });
 
 const nodes = [n('f', 'frame'), n('a', 'node', 'f'), n('b', 'node', 'f')];
+
+describe('spacing', () => {
+  const gapBetween = (r: Record<string, { x: number; y: number; width: number; height: number }>) => {
+    const [p, q] = [r.a, r.b].sort((u, v) => u.x + u.y - (v.x + v.y));
+    return Math.max(q.x - (p.x + p.width), q.y - (p.y + p.height));
+  };
+
+  it('default is roomier than the old 30px and grows with the chosen setting, inside frames too', async () => {
+    expect(SPACING.normal).toBeGreaterThan(30);
+    const compact = gapBetween(await autoLayout(nodes, [], sizes, SPACING.compact));
+    const normal = gapBetween(await autoLayout(nodes, [], sizes));
+    const roomy = gapBetween(await autoLayout(nodes, [], sizes, SPACING.roomy));
+    expect(normal).toBeGreaterThanOrEqual(SPACING.normal);
+    expect(compact).toBeLessThan(normal);
+    expect(roomy).toBeGreaterThan(normal);
+  });
+
+  it('puts a box without a saved position the chosen gap right of its saved siblings', () => {
+    const auto = { f: { x: 0, y: 0, width: 900, height: 300 }, a: { x: 20, y: 60, width: 100, height: 50 }, b: { x: 200, y: 60, width: 100, height: 50 } };
+    const m = mergeLayout(auto, { a: { x: 20, y: 60 } }, nodes, SPACING.roomy);
+    expect(m.b.x).toBe(20 + 100 + SPACING.roomy);
+  });
+});
 
 describe('autoLayout', () => {
   it('keeps children below the frame header, including nested frames', async () => {
