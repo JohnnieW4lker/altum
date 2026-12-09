@@ -5,7 +5,7 @@ import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
 import { ancestorSets, assignLanes, blocksStraight, detourRoute, obstacleIndex, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, labelFraction, pairIndexes, pairOffsets, pointOnCubic } from '../src/screens/graph/floating';
-import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, helperFocusClass, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
+import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, helperFocusClass, scopeChain, stepFocusClass, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -228,6 +228,21 @@ describe('toFlowEdge flow styling', () => {
     // after the highlight/diff rules, so a change mark never paints a helper line like a step
     expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-highlighted .react-flow__edge-path'));
     expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-diff-removed .react-flow__edge-path'));
+  });
+  it('clicking a class turns the flow steps touching it green, on top of any mark', () => {
+    const s1 = e({ id: 's1', from: 'svc', to: 'x', variant: 'step' });
+    const s2 = e({ id: 's2', from: 'y', to: 'svc', variant: 'step' });
+    const s3 = e({ id: 's3', from: 'x', to: 'y', variant: 'step' });
+    const h1 = e({ id: 'helper:r->svc', from: 'r', to: 'svc', variant: 'helper', kinds: [] });
+    expect(stepFocusClass(s1, 'svc')).toBe('edge-step-focus');
+    expect(stepFocusClass(s2, 'svc')).toBe('edge-step-focus');
+    expect(stepFocusClass(s3, 'svc')).toBe('');
+    expect(stepFocusClass(s1, null)).toBe('');
+    expect(stepFocusClass(h1, 'svc')).toBe('');
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const rule = /\.edge-step\.edge-step-focus \.react-flow__edge-path\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/stroke:\s*#4ade80/);
+    expect(css.indexOf('.edge-step.edge-step-focus .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-step.edge-diff-changed .react-flow__edge-path'));
   });
   it('clicking a class brings its dotted lines forward and fades the other dotted lines', () => {
     const h1 = e({ id: 'helper:repo->svc', from: 'repo', to: 'svc', variant: 'helper', kinds: [] });

@@ -78,6 +78,11 @@ export function helperFocusClass(e: CanvasEdge, selected: string | null): string
   return e.from === selected || e.to === selected ? 'edge-helper-focus' : 'edge-helper-faded';
 }
 
+/** Step focus: with a class (or closed box) selected, the flow steps starting or ending at it are drawn green. */
+export function stepFocusClass(e: CanvasEdge, selected: string | null): string {
+  return e.variant === 'step' && selected !== null && (e.from === selected || e.to === selected) ? 'edge-step-focus' : '';
+}
+
 /** Focus dimming for an arrow: dimmed when both of its (visible) ends are outside the focused box. */
 export function edgeFocusClass(e: CanvasEdge, outside: ReadonlySet<string>): string {
   return outside.has(e.from) && outside.has(e.to) ? 'dimmed-out' : '';

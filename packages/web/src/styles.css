@@ -154,6 +154,9 @@ html, body, #root { height: 100%; margin: 0; }
 .react-flow__edge.edge-step.edge-diff-added .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-changed .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-removed .react-flow__edge-path { stroke-width: 3.5; }
+/* Step focus (a class is selected): its steps turn green, wide and glowing, label pill included; after the mark rules so it wins. */
+.react-flow__edge.edge-step.edge-step-focus { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; }
+.react-flow__edge.edge-step.edge-step-focus .react-flow__edge-path { stroke: #4ade80; stroke-width: 5; filter: drop-shadow(0 0 5px #4ade80); }
 /* Helper lines: dotted and light enough to see on the dark canvas. After the highlight/diff rules so a change mark
    never paints them like a step; the focus rules below bring them forward. */
 .react-flow__edge.edge-helper .react-flow__edge-path { stroke: #b4bac2; stroke-width: 1.5; stroke-dasharray: 3 4; filter: none; }

@@ -17,7 +17,7 @@ import { reparentTarget } from './edit';
 import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, layoutGeometry, obstacleIndex } from './routing';
-import { collapseModel, edgeFocusClass, edgeMarkClasses, helperFocusClass, toFlowEdge } from './flow';
+import { collapseModel, edgeFocusClass, edgeMarkClasses, helperFocusClass, stepFocusClass, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
 const HELPER = { width: 170, height: 61 }; // ~0.85 of LEAF: flow-mode helper classes
@@ -38,6 +38,8 @@ function FlowNode({ data }: NodeProps<Node<FlowData>>) {
 }
 const nodeTypes = { card: FlowNode };
 const edgeTypes = { floating: FloatingEdge };
+/** Colour of the steps touching the selected box (matches `.edge-step-focus` in styles.css). */
+const STEP_FOCUS = '#4ade80';
 
 export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
 
@@ -421,18 +423,26 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   if (builtNodes !== null && builtEdges !== null) last.current = { key, nodes: builtNodes, edges: builtEdges };
   else if (last.current.key !== key) last.current = { key, nodes: [], edges: [] };
   const { nodes: builtFlowNodes, edges: routedEdges } = last.current;
-  // Helper-line focus is a cheap pass over the routed arrows (a click does not re-route). Only a selection that is the
-  // end of a drawn helper line focuses (an open box or a class with no helpers fades nothing).
+  // Selection pass over the routed arrows (a click does not re-route): the steps touching the selected box turn
+  // green (arrowhead too); its helper lines come forward and the others fade. Helper focus only applies when the
+  // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (helperFocus === null) return routedEdges;
+    if (selectedId === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
-      const cls = e === undefined ? '' : helperFocusClass(e, helperFocus);
-      return cls === '' ? r : { ...r, className: [r.className, cls].filter(Boolean).join(' ') };
+      if (e === undefined) return r;
+      const step = stepFocusClass(e, selectedId);
+      const cls = [step, helperFocusClass(e, helperFocus)].filter(Boolean).join(' ');
+      if (cls === '') return r;
+      return {
+        ...r,
+        className: [r.className, cls].filter(Boolean).join(' '),
+        ...(step !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
+      };
     });
-  }, [routedEdges, vis.edges, helperFocus]);
+  }, [routedEdges, vis.edges, selectedId, helperFocus]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
