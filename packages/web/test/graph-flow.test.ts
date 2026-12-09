@@ -115,6 +115,19 @@ describe('collapseModel summaries and merged arrows', () => {
     expect(v.edges).toMatchObject([{ id: 'e1', from: 'order', to: 'outer' }]);
   });
 
+  it('an unseen edge change with a hidden endpoint counts toward the closed box that hides it', () => {
+    const two = [...nodes, nk('box2', 'frame', 'block'), nk('inner2', 'node', 'class', 'box2')];
+    const edges = [
+      e({ id: 'eIn', from: 'order', to: 'stripe' }), // order visible → stripe hidden in pay
+      e({ id: 'eBoth', from: 'stripe', to: 'inner2' }), // hidden in pay and in box2
+      e({ id: 'eSame', from: 'stripe', to: 'stripeB' }), // both ends inside pay: counted once
+      e({ id: 'eVis', from: 'order', to: 'pay' }), // no hidden endpoint
+    ];
+    const v = collapseModel({ nodes: two, edges }, new Set(['pay', 'box2']), new Set(['eIn', 'eBoth', 'eSame', 'eVis', 'stripe']));
+    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 4 });
+    expect(v.summary.get('box2')).toEqual({ classes: 1, changed: 1 });
+  });
+
   it('summarises hidden classes and changed members', () => {
     const v = collapseModel({ nodes, edges: [] }, closed, new Set(['stripe']));
     expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 1 });

@@ -45,7 +45,8 @@ export interface VisibleModel {
   edges: CanvasEdge[];
   /** collapsed node id → number of hidden descendants */
   hidden: Map<string, number>;
-  /** closed node id → hidden class-level descendants and how many of all hidden descendants are in `changed` */
+  /** closed node id → hidden class-level descendants and how many hidden elements are in `changed` (descendants, plus
+   *  edges with a hidden endpoint) */
   summary: Map<string, { classes: number; changed: number }>;
 }
 
@@ -57,7 +58,9 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
   const ids = new Set(model.nodes.map((n) => n.id));
   const kids = new Map<string, string[]>();
   for (const n of model.nodes) {
-    if (n.parentId !== undefined && ids.has(n.parentId)) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n.id]);
+    if (n.parentId === undefined || !ids.has(n.parentId)) continue;
+    const list = kids.get(n.parentId);
+    if (list === undefined) kids.set(n.parentId, [n.id]); else list.push(n.id);
   }
   const owner = new Map<string, string>(); // hidden node → collapsed ancestor that hides it
   const hidden = new Map<string, number>();
@@ -85,10 +88,17 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
       const nk = byId.get(queue[i])!.data.nodeKind;
       if (nk !== null && (CLASS_KINDS as readonly string[]).includes(nk)) classes++;
       if (changed.has(queue[i])) nChanged++;
-      queue.push(...(kids.get(queue[i]) ?? []));
+      for (const k of kids.get(queue[i]) ?? []) queue.push(k);
     }
     hidden.set(c, count);
     summary.set(c, { classes, changed: nChanged });
+  }
+  // An unseen edge change counts toward every closed box that hides one of its endpoints (once per box).
+  for (const e of model.edges) {
+    if (!changed.has(e.id)) continue;
+    const a = owner.get(e.from), b = owner.get(e.to);
+    if (a !== undefined) summary.get(a)!.changed++;
+    if (b !== undefined && b !== a) summary.get(b)!.changed++;
   }
   const kept = model.nodes.filter((n) => !owner.has(n.id));
   const parentsKept = new Set(kept.filter((n) => n.parentId !== undefined).map((n) => n.parentId!));
