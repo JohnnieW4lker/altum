@@ -21,39 +21,43 @@ export function Header({ graph, chatTitles, violations, online, busy, onToggleSt
   return (
     <header className="graph-header">
       <div className="graph-header-main">
-        <h1>{graph.branch}</h1>
-        <span className="graph-base">base {graph.baseBranch}</span>
-        <span className="graph-rev">rev {graph.revision}</span>
+        <div className="graph-title">
+          <h1 title={graph.branch}>{graph.branch}</h1>
+          <span className="graph-base" title="Base branch">base {graph.baseBranch}</span>
+          <span className="graph-rev">rev {graph.revision}</span>
+        </div>
         <span className="graph-progress">
           <progress value={p.done} max={Math.max(p.total, 1)} aria-label="Progress" title={`${pct}%`} />
           <span>{p.done}/{p.total} done</span>
         </span>
         <span className={`live-indicator ${online ? 'live' : 'offline'}`}>{online ? 'live' : 'offline'}</span>
-        {violations.length > 0 && (
-          <button type="button" className="violations-toggle" aria-expanded={showViolations} onClick={() => setShowViolations((v) => !v)}>
-            {violations.length} {violations.length === 1 ? 'violation' : 'violations'}
+        <div className="graph-actions">
+          {violations.length > 0 && (
+            <button type="button" className="violations-toggle" aria-expanded={showViolations} onClick={() => setShowViolations((v) => !v)}>
+              {violations.length} {violations.length === 1 ? 'violation' : 'violations'}
+            </button>
+          )}
+          {changeCount > 0 && (
+            <button type="button" className="changes-badge" onClick={onOpenChanges}>
+              {changeCount} {changeCount === 1 ? 'change' : 'changes'}
+            </button>
+          )}
+          <button type="button" onClick={onOpenHistory}>History</button>
+          {chatId !== null && (
+            <span className="prompt-buttons">
+              {promptChats.length > 1 && (
+                <select aria-label="Chat for prompts" value={chatId} onChange={(e) => setPicked(e.target.value)}>
+                  {promptChats.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                </select>
+              )}
+              <CopyButton label="Implement" text={implementPrompt(graph.branch, chatId)} />
+              <CopyButton label="Review my edits" text={reviewPrompt(graph.branch, chatId)} />
+            </span>
+          )}
+          <button type="button" className="ghost" disabled={busy} onClick={onToggleState}>
+            {graph.state === 'active' ? 'Archive' : 'Activate'}
           </button>
-        )}
-        {changeCount > 0 && (
-          <button type="button" className="changes-badge" onClick={onOpenChanges}>
-            {changeCount} {changeCount === 1 ? 'change' : 'changes'}
-          </button>
-        )}
-        <button type="button" onClick={onOpenHistory}>History</button>
-        {chatId !== null && (
-          <span className="prompt-buttons">
-            {promptChats.length > 1 && (
-              <select aria-label="Chat for prompts" value={chatId} onChange={(e) => setPicked(e.target.value)}>
-                {promptChats.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-              </select>
-            )}
-            <CopyButton label="Implement" text={implementPrompt(graph.branch, chatId)} />
-            <CopyButton label="Review my edits" text={reviewPrompt(graph.branch, chatId)} />
-          </span>
-        )}
-        <button type="button" disabled={busy} onClick={onToggleState}>
-          {graph.state === 'active' ? 'Archive' : 'Activate'}
-        </button>
+        </div>
       </div>
       {chatTitles.length > 0 && <div className="graph-chats">Chats: {chatTitles.join(', ')}</div>}
       {showViolations && violations.length > 0 && (
