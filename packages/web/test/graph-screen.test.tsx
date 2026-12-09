@@ -239,9 +239,88 @@ describe('GraphScreen', () => {
     await waitFor(() => expect(h.layout).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 50));
     expect(h.graph).toHaveBeenCalledTimes(1); // no reload while the PUT is pending
+    expect(h.seen).not.toHaveBeenCalled(); // the pin lands before the seen marker moves
     await act(async () => { release(); });
     await waitFor(() => expect(h.graph).toHaveBeenCalledTimes(2));
+    expect(h.seen.mock.invocationCallOrder[0]).toBeLessThan(h.graph.mock.invocationCallOrder[1]);
     expect(await screen.findByText('StripeGateway')).toBeTruthy();
+  });
+
+  it('a live change inside a closed box does not open it: the summary counts it and no layout is written', async () => {
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Expand Payment integration' })).toBeTruthy();
+    expect(screen.queryByText('1 changed')).toBeNull();
+    h.graph.mockResolvedValue({ ...bundle(6), unseen: stripeChange() });
+    await emit(changed(6));
+    expect(await screen.findByText('rev 6')).toBeTruthy();
+    expect(await screen.findByText('1 changed')).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('StripeGateway')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Expand Payment integration' })).toBeTruthy();
+    expect(h.layout).not.toHaveBeenCalled();
+  });
+
+  it('after Mark seen the default-open set is taken again from the (now empty) unseen set', async () => {
+    // payments (saved closed) holds the box `cards`, which holds the changed class Visa.
+    const withCards = (rev = 5) => {
+      const b = bundle(rev);
+      b.graph.nodes.cards = { ...b.graph.nodes.search, id: 'cards', name: 'Cards', parentId: 'payments' };
+      b.graph.nodes.Visa = { ...b.graph.nodes.Index, id: 'Visa', name: 'Visa', parentId: 'cards' };
+      return b;
+    };
+    const visa = withCards().graph.nodes.Visa;
+    const unseen: ChangeRecord[] = [{ revision: 5, actor: 'agent:claude-code:c1', at: 'x', changes: [{ target: 'node', id: 'Visa', action: 'update', fields: ['name'], before: visa, after: visa }] }];
+    let saved: Record<string, unknown> = { payments: { x: 240, y: 60, collapsed: true } };
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => { saved = { ...saved, ...pos }; return Promise.resolve({}); });
+    h.graph.mockImplementation(() => { const b = withCards(); b.graph.layout = { canvas: saved as never }; return Promise.resolve(b); });
+    h.graph.mockImplementationOnce(() => { const b = withCards(); b.graph.layout = { canvas: saved as never }; return Promise.resolve({ ...b, unseen }); });
+    renderScreen();
+    expect(await screen.findByText('1 changed')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /^1 changes?$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(h.graph).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByText('1 changed')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Expand Payment integration' }));
+    expect(await screen.findByRole('button', { name: 'Expand Cards' })).toBeTruthy();
+    expect(screen.queryByText('Visa')).toBeNull();
+  });
+
+  it('opening a pinned closed box pushes the pinned box to its right out of the way', async () => {
+    const b = bundle();
+    // App is a top-level frame; its children are pinned side by side, the boxes closed (a closed box is 200 wide).
+    b.graph.layout = { canvas: {
+      PlaceOrder: { x: 20, y: 60 }, payments: { x: 240, y: 60, collapsed: true }, search: { x: 480, y: 60, collapsed: true },
+    } };
+    h.graph.mockResolvedValue(b);
+    renderScreen();
+    await userEvent.click(await screen.findByRole('button', { name: 'Expand Payment integration' }));
+    await screen.findByText('StripeGateway');
+    // React Flow draws absolute positions; children of App are compared to App's origin.
+    const abs = (id: string) => {
+      const el = document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+      const m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(el.style.transform)!;
+      return { x: Number(m[1]), y: Number(m[2]), width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
+    };
+    const box = (id: string) => { const b = abs(id), p = abs('arch:app'); return { ...b, x: b.x - p.x, y: b.y - p.y }; };
+    await waitFor(() => expect(box('payments').width).toBeGreaterThan(200));
+    const pay = box('payments');
+    const search = box('search');
+    expect(pay).toMatchObject({ x: 240, y: 60 });
+    expect(search.x >= pay.x + pay.width || search.y >= pay.y + pay.height).toBe(true); // moved clear of the opened box
+    expect(box('PlaceOrder')).toMatchObject({ x: 20, y: 60 }); // left of it: untouched
+  });
+
+  it('Mark seen still marks, closes the drawer and reloads when the pin PUT throws', async () => {
+    h.graph.mockResolvedValueOnce({ ...bundle(), unseen: stripeChange() });
+    h.layout.mockImplementation(() => { throw new Error('layout boom'); });
+    renderScreen();
+    await screen.findByText('StripeGateway');
+    await userEvent.click(screen.getByRole('button', { name: /^1 changes?$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(h.graph).toHaveBeenCalledTimes(2));
+    expect(h.seen).toHaveBeenCalledWith('graph', 'g1', 5);
+    expect(screen.queryByRole('complementary', { name: 'Changes' })).toBeNull();
+    expect(await screen.findByText('layout boom')).toBeTruthy();
   });
 
   it('double-click focuses a block with an All breadcrumb that clears the focus', async () => {

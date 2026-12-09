@@ -55,6 +55,7 @@ const renderScreen = () => render(
     <Routes><Route path="/project/:projectId/branch/:branch" element={<GraphScreen />} /></Routes>
   </MemoryRouter>,
 );
+const onCanvas = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"]`) !== null;
 const select = async (text: string) => { fireEvent.click(await screen.findByText(text)); return screen.findByRole('complementary', { name: 'Details' }); };
 
 describe('graph editing', () => {
@@ -137,6 +138,93 @@ describe('graph editing', () => {
     await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
       { op: 'addNode', node: { id: 'stripe', kind: 'class', name: 'Stripe', parentId: 'payments' } },
     ]));
+  });
+
+  it('adding a child to a closed block opens the block (saved open, siblings pinned) and shows the new node', async () => {
+    const nested = (withStripe: boolean) => {
+      const b = bundle(withStripe ? 6 : 5);
+      b.graph.nodes.payments = { ...b.graph.nodes.payments, parentId: 'mod' };
+      if (withStripe) b.graph.nodes.stripe = { ...b.graph.nodes.Gateway, id: 'stripe', kind: 'class', name: 'Stripe', parentId: 'payments' };
+      return b;
+    };
+    let saved: Record<string, unknown> = {};
+    let added = false;
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => { saved = { ...saved, ...pos }; return Promise.resolve({}); });
+    h.graph.mockImplementation(() => { const b = nested(added); b.graph.layout = { canvas: saved as never }; return Promise.resolve(b); });
+    h.graphOps.mockImplementation(() => { added = true; return Promise.resolve(ok(6)); });
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Expand Payment integration' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Add child to Payment integration' }));
+    const dlg = screen.getByRole('dialog', { name: 'Add node' });
+    await userEvent.type(within(dlg).getByLabelText('Name'), 'Stripe');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(h.layout).toHaveBeenCalled());
+    const [, , key, positions] = h.layout.mock.calls[0];
+    expect(key).toBe('canvas');
+    expect(positions.payments).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    expect(positions.mod).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    // the layout PUT lands before the reload GET, so the reload already draws the block open
+    expect(h.layout.mock.invocationCallOrder[0]).toBeLessThan(h.graph.mock.invocationCallOrder[1]);
+    await waitFor(() => expect(onCanvas('stripe')).toBe(true));
+    expect(onCanvas('Gateway')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Collapse Payment integration' })).toBeTruthy();
+  });
+
+  it('adding a child to a childless block opens it', async () => {
+    let saved: Record<string, unknown> = {};
+    let added = false;
+    const withLeaf = () => {
+      const b = bundle(added ? 6 : 5);
+      b.graph.nodes.leaf = { ...b.graph.nodes.payments, id: 'leaf', name: 'Leaf', parentId: 'mod' };
+      if (added) b.graph.nodes.stripe = { ...b.graph.nodes.Gateway, id: 'stripe', kind: 'class', name: 'Stripe', parentId: 'leaf' };
+      b.graph.layout = { canvas: saved as never };
+      return b;
+    };
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => { saved = { ...saved, ...pos }; return Promise.resolve({}); });
+    h.graph.mockImplementation(() => Promise.resolve(withLeaf()));
+    h.graphOps.mockImplementation(() => { added = true; return Promise.resolve(ok(6)); });
+    renderScreen();
+    await userEvent.click(await screen.findByRole('button', { name: 'Add child to Leaf' }));
+    await userEvent.type(within(screen.getByRole('dialog', { name: 'Add node' })).getByLabelText('Name'), 'Stripe');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(onCanvas('stripe')).toBe(true));
+    expect(screen.getByRole('button', { name: 'Collapse Leaf' })).toBeTruthy();
+    expect((saved.leaf as { collapsed?: boolean }).collapsed).toBeUndefined();
+  });
+
+  it('adding under a block hidden inside a closed box opens the whole chain and saves each box open once drawn', async () => {
+    let saved: Record<string, unknown> = { payments: { x: 20, y: 60, collapsed: true } };
+    let added = false;
+    const doc = () => {
+      const b = bundle(added ? 6 : 5);
+      b.graph.nodes.payments = { ...b.graph.nodes.payments, parentId: 'mod' };
+      b.graph.nodes.cards = { ...b.graph.nodes.payments, id: 'cards', name: 'Cards', parentId: 'payments' };
+      b.graph.nodes.Visa = { ...b.graph.nodes.Gateway, id: 'Visa', name: 'Visa', parentId: 'cards' };
+      if (added) b.graph.nodes.stripe = { ...b.graph.nodes.Gateway, id: 'stripe', kind: 'class', name: 'Stripe', parentId: 'cards' };
+      b.graph.layout = { canvas: saved as never };
+      const cards = b.graph.nodes.cards;
+      const unseen: ChangeRecord[] = [{ revision: 5, actor: 'agent:claude-code:c1', at: 'x', changes: [{ target: 'node', id: 'cards', action: 'update', fields: ['name'], before: cards, after: cards }] }];
+      return { ...b, unseen };
+    };
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => { saved = { ...saved, ...pos }; return Promise.resolve({}); });
+    h.graph.mockImplementation(() => Promise.resolve(doc()));
+    h.graphOps.mockImplementation(() => { added = true; return Promise.resolve(ok(6)); });
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Expand Payment integration' })).toBeTruthy();
+    expect(onCanvas('cards')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '1 change' }));
+    const drawer = await screen.findByRole('complementary', { name: 'Changes' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /Cards/ }));
+    const panel = await screen.findByRole('complementary', { name: 'Details' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Add child' }));
+    await userEvent.type(within(screen.getByRole('dialog', { name: 'Add node' })).getByLabelText('Name'), 'Stripe');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(onCanvas('stripe')).toBe(true));
+    expect(onCanvas('Visa')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Collapse Payment integration' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Collapse Cards' })).toBeTruthy();
+    await waitFor(() => expect(saved.cards).toEqual({ x: expect.any(Number), y: expect.any(Number) }));
+    expect(saved.payments).toEqual({ x: 20, y: 60 });
   });
 
   it('Add node defaults its parent to the focused block', async () => {

@@ -161,10 +161,16 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const currentFocus = data !== null && focus !== null && scopeChain(data.graph, data.map, focus).length > 0 ? focus : null;
   useEffect(() => { if (data !== null && focus !== null && currentFocus === null) setFocus(null); }, [data, focus, currentFocus]);
   const pinOpenRef = useRef<(() => Promise<void>) | null>(null);
+  const revealRef = useRef<((id: string) => Promise<void>) | null>(null);
+  // Bumped once the reload after Mark seen has landed: the canvas re-takes its default-open set then.
+  const [defaultsEpoch, setDefaultsEpoch] = useState(0);
   const defaultParent = data !== null && currentFocus !== null
     && (currentFocus.startsWith('arch:') || (Object.hasOwn(data.graph.nodes, currentFocus) && data.graph.nodes[currentFocus].kind === 'block'))
     ? currentFocus : null;
-  const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent });
+  const onAdded = useCallback(async (_id: string, parentId: string | null) => {
+    if (parentId !== null) await revealRef.current?.(parentId);
+  }, []);
+  const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent, onAdded });
   const {
     toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
     selected, setSelected, picker, setPicker, adding, setAdding, deleting, setDeleting, write, applyOps, requestDelete, edit,
@@ -226,7 +232,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         ) : (
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId}
-            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights, pinOpenRef })}
+            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef })}
           />
         )}
         {drawer === 'changes' && (
@@ -235,7 +241,15 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onSelect={(id, target) => {
               if (target === 'node' ? Object.hasOwn(graph.nodes, id) : Object.hasOwn(graph.edges, id)) setSelected({ kind: target, id });
             }}
-            onSeen={() => { void (async () => { await pinOpenRef.current?.(); openDrawer(null); await reload(); })(); }}
+            beforeSeen={async () => {
+              // Pin before the marker moves (Ruling H); a failed pin is reported but does not block Mark seen.
+              try { await pinOpenRef.current?.(); } catch (e) { setToast(message(e)); }
+            }}
+            onSeen={() => {
+              void (async () => {
+                try { openDrawer(null); await reload(); } finally { setDefaultsEpoch((n) => n + 1); }
+              })();
+            }}
             onClose={() => openDrawer(null)}
           />
         )}

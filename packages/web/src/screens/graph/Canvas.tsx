@@ -11,7 +11,7 @@ import { autoLayout, dragPositions, mergeLayout, type Box, type SavedLayout } fr
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
-import { collapseModel, edgeMarkClasses, toFlowEdge } from './flow';
+import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
 const FRAME = { width: 220, height: 120 };
@@ -59,10 +59,21 @@ export interface CanvasProps {
   graph: Doc; map: ArchitectureMap; violations: Violation[];
   /** Focused box (double-click): the view fits it and everything outside it is dimmed. */
   focus: string | null;
-  /** Unseen-change ids (graph nodes and edges): default-open state and the `K changed` summary of closed boxes. */
+  /**
+   * Unseen-change ids (graph nodes and edges): the `K changed` summary of closed boxes (live), and the default-open
+   * state (boxes that are ancestors of a changed element) as of mount / the last `defaultsEpoch` bump only: a change
+   * arriving while the user reads never opens or closes a box.
+   */
   changedIds?: ReadonlySet<string>;
+  /** Bumped after Mark seen: the default-open set is taken again from the then-current `changedIds`. */
+  defaultsEpoch?: number;
   /** Filled with a function that pins every drawn box without a saved entry; resolves once the layout PUT settles. */
   pinOpenRef?: { current: (() => Promise<void>) | null };
+  /**
+   * Filled with a function that opens a box and its whole parent chain (saved open, every other drawn box pinned
+   * with its effective state), e.g. after the user added a child to it; resolves once the layout PUT settles.
+   */
+  revealRef?: { current: ((id: string) => Promise<void>) | null };
   /** Architecture map only: map id → branches whose active graphs touch it. */
   touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
@@ -70,13 +81,13 @@ export interface CanvasProps {
   highlightedIds?: ReadonlySet<string>;
   /** Diff mode: element id → how it differs from the viewed revision. */
   diffMarks?: ReadonlyMap<string, DiffMark>;
-  /** Historical / diff view: no layout writes (collapse, Tidy) and no editing. */
+  /** Historical / diff view: no layout writes and no editing; open/close works in memory only (no Tidy, no drag). */
   readOnly?: boolean;
   onError?: (message: string) => void;
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpenRef, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
@@ -98,18 +109,42 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
     [readOnly, diffMarks, changedIds],
   );
   const hasKids = useMemo(() => new Set(model.nodes.flatMap((n) => (n.parentId !== undefined ? [n.parentId] : []))), [model]);
-  // Effective closed set: a saved entry wins (`collapsed: true` closed, otherwise open); with none, the default applies.
+  // Live view: the change-driven part of the default-open set is frozen at mount and re-taken only after Mark seen
+  // (`defaultsEpoch`), so agent changes that arrive while the user reads never move the layout (they only bump the
+  // `K changed` summaries and highlights). Top-level boxes with children are always open by default.
+  const frozen = useRef<{ epoch: number; open: ReadonlySet<string> } | null>(null);
+  if (!readOnly && !isMap && (frozen.current === null || frozen.current.epoch !== defaultsEpoch)) {
+    frozen.current = { epoch: defaultsEpoch, open: defaultOpen(model, changedIds) };
+  }
+  const frozenOpen = frozen.current?.open ?? EMPTY;
+  const defaults = useMemo(() => {
+    if (readOnly) return defaultOpen(model, changed);
+    const out = defaultOpen(model, EMPTY);
+    for (const id of frozenOpen) out.add(id);
+    return out;
+  }, [readOnly, model, changed, frozenOpen]);
+  // Past view: open/close is in-memory only (id → closed), dropped when the view goes back to live.
+  const [pastToggles, setPastToggles] = useState<Record<string, boolean>>({});
+  useEffect(() => { setPastToggles({}); }, [readOnly]);
+  // Live view: boxes the user asked to reveal (parent chain of a node they added) stay open until saved open.
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(EMPTY);
+  // Effective closed set. Past view: an in-memory toggle wins. Live view: a pending reveal wins. Then a saved entry
+  // (`collapsed: true` closed, otherwise open); with none, the default applies.
   const collapsed = useMemo(() => {
     const out = new Set<string>();
     if (isMap) return out;
-    const open = defaultOpen(model, changed);
     const known = new Set(model.nodes.map((n) => n.id));
     for (const id of hasKids) {
       if (id === UNPLACED_ID || !known.has(id)) continue;
-      if (Object.hasOwn(saved, id)) { if (saved[id].collapsed === true) out.add(id); } else if (!open.has(id)) out.add(id);
+      let closed: boolean;
+      if (readOnly && Object.hasOwn(pastToggles, id)) closed = pastToggles[id];
+      else if (!readOnly && revealed.has(id)) closed = false;
+      else if (Object.hasOwn(saved, id)) closed = saved[id].collapsed === true;
+      else closed = !defaults.has(id);
+      if (closed) out.add(id);
     }
     return out;
-  }, [isMap, model, changed, hasKids, saved]);
+  }, [isMap, model, hasKids, saved, defaults, readOnly, pastToggles, revealed]);
   const vis = useMemo(() => collapseModel(model, collapsed, changed), [model, collapsed, changed]);
 
   const sig = useMemo(
@@ -138,17 +173,76 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
 
   const persist = useCallback((positions: Positions, local: SavedLayout): Promise<void> => {
     setOverrides((o) => ({ ...o, [key]: { ...(o[key] ?? {}), ...local } }));
-    return api.layout(graph.type, graph.id, key, positions).then(() => undefined, (e: unknown) => { onError?.(e instanceof Error ? e.message : String(e)); });
+    const fail = (e: unknown) => { onError?.(e instanceof Error ? e.message : String(e)); };
+    try {
+      return api.layout(graph.type, graph.id, key, positions).then(() => undefined, fail);
+    } catch (e) { // a synchronous throw is reported like a failed request
+      fail(e);
+      return Promise.resolve();
+    }
   }, [graph.type, graph.id, key, onError]);
 
+  /** Every drawn box without a saved entry, pinned where it is drawn with its effective open/closed state. */
+  const pinDrawn = useCallback((): Positions => {
+    const positions: Positions = {};
+    for (const [nid, b] of Object.entries(merged ?? {})) {
+      if (!Object.hasOwn(saved, nid) && nid !== UNPLACED_ID) {
+        positions[nid] = { x: b.x, y: b.y, ...(collapsed.has(nid) ? { collapsed: true } : {}) };
+      }
+    }
+    return positions;
+  }, [merged, saved, collapsed]);
+
   const toggleCollapse = useCallback((id: string) => {
+    if (readOnly) {
+      setPastToggles((t) => ({ ...t, [id]: !collapsed.has(id) }));
+      return;
+    }
     const box = merged?.[id];
     const pos = { x: box?.x ?? 0, y: box?.y ?? 0 };
     // Pin drawn siblings exactly like a drop does (with their effective closed state), then flip this box.
     const positions = dragPositions(merged ?? {}, saved, collapsed, id, pos);
     positions[id] = collapsed.has(id) ? pos : { ...pos, collapsed: true };
     persist(positions, positions);
-  }, [merged, saved, collapsed, persist]);
+  }, [readOnly, merged, saved, collapsed, persist]);
+
+  // Reveal: open `id` and every box above it. Drawn ones are saved open now (the rest of the drawn boxes pinned, so
+  // nothing else moves); ones still hidden inside a closed ancestor are held open in memory and saved by the effect
+  // below once they are drawn.
+  const parentIndex = useMemo(() => new Map(model.nodes.map((n) => [n.id, n.parentId])), [model]);
+  useEffect(() => {
+    if (revealRef === undefined) return undefined;
+    revealRef.current = async (id: string) => {
+      if (readOnly || isMap) return;
+      const chain: string[] = [];
+      for (let cur: string | undefined = id; cur !== undefined && cur !== UNPLACED_ID && parentIndex.has(cur) && !chain.includes(cur); cur = parentIndex.get(cur)) {
+        chain.push(cur);
+      }
+      if (chain.length === 0) return;
+      setRevealed((r) => new Set([...r, ...chain]));
+      const positions = pinDrawn();
+      for (const c of chain) {
+        const b = merged?.[c];
+        if (b !== undefined) positions[c] = { x: b.x, y: b.y }; // where it is drawn, open (like a toggle)
+      }
+      if (Object.keys(positions).length > 0) await persist(positions, positions);
+    };
+    return () => { revealRef.current = null; };
+  }, [revealRef, readOnly, isMap, parentIndex, merged, pinDrawn, persist]);
+  useEffect(() => {
+    if (readOnly || isMap || merged === null || revealed.size === 0) return;
+    const settled: string[] = [];
+    const open: Positions = {};
+    for (const id of revealed) {
+      if (!parentIndex.has(id) || (Object.hasOwn(saved, id) && saved[id].collapsed !== true)) settled.push(id);
+      else if (Object.hasOwn(merged, id)) open[id] = { x: merged[id].x, y: merged[id].y };
+    }
+    if (Object.keys(open).length > 0) {
+      const positions = { ...pinDrawn(), ...open };
+      void persist(positions, positions);
+    }
+    if (settled.length > 0) setRevealed((r) => new Set([...r].filter((x) => !settled.includes(x))));
+  }, [revealed, readOnly, isMap, merged, saved, parentIndex, pinDrawn, persist]);
 
   // Mark seen: keep every drawn box exactly as it is now (open boxes saved without `collapsed`), so a layout that
   // was open only because of an unseen change does not move under the user.
@@ -156,16 +250,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
     if (pinOpenRef === undefined) return undefined;
     pinOpenRef.current = async () => {
       if (readOnly || isMap || merged === null) return;
-      const positions: Positions = {};
-      for (const [nid, b] of Object.entries(merged)) {
-        if (!Object.hasOwn(saved, nid) && nid !== UNPLACED_ID) {
-          positions[nid] = { x: b.x, y: b.y, ...(collapsed.has(nid) ? { collapsed: true } : {}) };
-        }
-      }
+      const positions = pinDrawn();
       if (Object.keys(positions).length > 0) await persist(positions, positions);
     };
     return () => { pinOpenRef.current = null; };
-  }, [pinOpenRef, readOnly, isMap, merged, saved, collapsed, persist]);
+  }, [pinOpenRef, readOnly, isMap, merged, pinDrawn, persist]);
   // Tidy is async: it must record the open/closed state as of when it lands, not when it started.
   const collapsedRef = useRef(collapsed);
   collapsedRef.current = collapsed;
@@ -223,7 +312,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
         const frame = n.kind !== 'node';
         const size = sizeOf(n);
         const isCollapsed = collapsed.has(n.id);
-        const canCollapse = !readOnly && !isMap && n.id !== UNPLACED_ID && hasKids.has(n.id);
+        const canCollapse = !isMap && n.id !== UNPLACED_ID && hasKids.has(n.id);
         const drillable = !isMap && n.id !== UNPLACED_ID && ((n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind)) || hasKids.has(n.id));
         return {
           id: n.id, type: 'card',
@@ -243,12 +332,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
           },
         };
       });
-  }, [merged, vis, collapsed, hasKids, outside, readOnly, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
+  }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map((e) => {
-    const extra = edgeMarkClasses(e, diffMarks, highlightedIds);
+    const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
     return toFlowEdge(e, extra);
-  })), [merged, vis.edges, diffMarks, highlightedIds]);
+  })), [merged, vis.edges, diffMarks, highlightedIds, outside]);
 
   // While a new auto-layout is computing, keep showing the previous frame of this view instead of unmounting the
   // canvas (which would reset the viewport).

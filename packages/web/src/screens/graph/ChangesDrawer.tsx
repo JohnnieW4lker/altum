@@ -4,9 +4,11 @@ import { api } from '../../api';
 import { describeEntry } from '../../model/changes';
 
 /** Unseen changes by others for a doc (graph or architecture map); "Mark seen" is the only thing that advances the seen marker. */
-export function ChangesDrawer({ docType, id, revision, unseen, doc, onSelect, onSeen, onClose }: {
+export function ChangesDrawer({ docType, id, revision, unseen, doc, onSelect, beforeSeen, onSeen, onClose }: {
   docType: DocType; id: string; revision: number; unseen: ChangeRecord[]; doc: Doc;
   onSelect: (elementId: string, target: 'node' | 'edge') => void;
+  /** Awaited before the seen marker is sent (the graph screen pins its open boxes here). */
+  beforeSeen?: () => Promise<void>;
   /** Called after the server accepted the seen marker (the screen reloads so `unseen` empties). */
   onSeen: () => void;
   onClose: () => void;
@@ -19,6 +21,7 @@ export function ChangesDrawer({ docType, id, revision, unseen, doc, onSelect, on
     setBusy(true);
     setError(null);
     try {
+      await beforeSeen?.();
       await api.seen(docType, id, revision);
       onSeen();
     } catch (e) {

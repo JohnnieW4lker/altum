@@ -203,7 +203,35 @@ describe('read-only past view', () => {
     await waitFor(() => expect(container.querySelectorAll('.node-card.diff-removed').length).toBe(1));
     expect(screen.getByText('Gone')).toBeTruthy();
     expect(screen.getByText('Alpha')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /^(Collapse|Expand) / })).toBeNull(); // no layout writes in the past view
+    expect(h.layout).not.toHaveBeenCalled(); // no layout writes in the past view
+  });
+
+  it('a past view opens and closes boxes in memory only, without layout writes', async () => {
+    const g = (rev: number) => {
+      const x = mkGraph([
+        { id: 'payments', kind: 'block', name: 'Payments', parentId: 'arch:domain' },
+        { id: 'Alpha', kind: 'class', name: 'Alpha', parentId: 'payments' },
+      ]);
+      x.id = 'g1'; x.projectId = 'p1'; x.revision = rev; x.branch = 'feat/orders'; x.chatIds = ['c1'];
+      return x;
+    };
+    h.graph.mockResolvedValue({ graph: g(5), map: mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]), violations: [], unseen: [], previousSeen: 2 });
+    h.docAt.mockResolvedValue(g(2));
+    renderScreen();
+    await screen.findByText('Payments');
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    await screen.findByText('Viewing revision 3 — read-only');
+    expect(screen.queryByText('Alpha')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand Payments' }));
+    expect(await screen.findByText('Alpha')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Collapse Payments' }));
+    await waitFor(() => expect(screen.queryByText('Alpha')).toBeNull());
+    expect(h.layout).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Tidy' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to current' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add node' })).toBeTruthy());
+    expect(screen.queryByText('Alpha')).toBeNull(); // the in-memory state did not leak into the live canvas
     expect(h.layout).not.toHaveBeenCalled();
   });
 

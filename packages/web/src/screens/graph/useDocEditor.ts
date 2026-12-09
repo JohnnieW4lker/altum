@@ -18,13 +18,18 @@ export interface DocEditorOptions<D extends Doc> {
   reload: () => Promise<void>;
   /** Parent preselected by the toolbar's add button / pane context menu. */
   defaultParent: string | null;
+  /**
+   * Called after an add was accepted and before the doc is reloaded (the graph screen opens the new node's parent
+   * chain here, so the reload already draws it).
+   */
+  onAdded?: (id: string, parentId: string | null) => Promise<void>;
 }
 
 /**
  * Editing, undo, selection, dialogs and the changes/history drawers shared by the graph and architecture screens.
  * Everything is generic over the document; the screens only supply rendering and doc-specific menus.
  */
-export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defaultParent }: DocEditorOptions<D>) {
+export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defaultParent, onAdded }: DocEditorOptions<D>) {
   const [toast, setToast] = useState<string | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const onError = useCallback((m: string) => setToast(m), []);
@@ -128,7 +133,13 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     if (d === null) return;
     const id = newElementId(name, new Set(Object.keys(d.nodes)));
     setAdding(null);
-    const ok = await applyOps([{ op: 'addNode', node: { id, kind, name, ...(parentId !== null ? { parentId } : {}) } }]);
+    const ok = await write(async () => {
+      const r = await mutations.apply([{ op: 'addNode', node: { id, kind, name, ...(parentId !== null ? { parentId } : {}) } }]);
+      if (r !== null && onAdded !== undefined) {
+        try { await onAdded(id, parentId); } catch (e) { setToast(message(e)); }
+      }
+      return r;
+    });
     if (ok) setSelected({ kind: 'node', id });
   };
   const submitEdge = async (from: string, to: string, kind: EdgeKind) => {
