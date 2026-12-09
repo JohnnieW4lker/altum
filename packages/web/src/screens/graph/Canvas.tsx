@@ -11,9 +11,9 @@ import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpaci
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
-import { FloatingEdge } from './FloatingEdge';
+import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
-import { assignLanes, layoutGeometry } from './routing';
+import { assignLanes, layoutGeometry, obstacleIndex } from './routing';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
@@ -365,6 +365,8 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   if (builtNodes !== null && builtEdges !== null) last.current = { key, nodes: builtNodes, edges: builtEdges };
   else if (last.current.key !== key) last.current = { key, nodes: [], edges: [] };
   const { nodes: builtFlowNodes, edges: flowEdges } = last.current;
+  // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
+  const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
   // Controlled React Flow: live drag positions are kept here until the persisted layout (or a reload) replaces them.
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
@@ -471,6 +473,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         </label>
         {!readOnly && <button type="button" onClick={() => { void tidy(); }}>Tidy</button>}
       </div>
+      <FloatingGeometry.Provider value={obstacles}>
       <ReactFlow
         key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         nodesDraggable={edit !== undefined} nodesConnectable={edit !== undefined}
@@ -484,6 +487,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         <Background />
         <Controls showInteractive={false} />
       </ReactFlow>
+      </FloatingGeometry.Provider>
     </div>
   );
 }

@@ -29,18 +29,47 @@ export function segmentHitsRect(p: Pt, q: Pt, r: Rect, margin = OBSTACLE_MARGIN)
   return true;
 }
 
-/** Ids that can block an arrow between `from` and `to`: everything but the two ends, their ancestors and descendants. */
-export function obstaclesFor(parentOf: ReadonlyMap<string, string | undefined>, from: string, to: string): string[] {
-  const chain = (id: string): Set<string> => {
-    const out = new Set<string>();
-    for (let c: string | undefined = id; c !== undefined && !out.has(c); c = parentOf.get(c)) out.add(c);
-    return out;
+/** Per id: the id itself and its ancestors (cycle-safe). Built once per node structure, shared by every arrow. */
+export function ancestorSets(parentOf: ReadonlyMap<string, string | undefined>): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const id of parentOf.keys()) out.set(id, chainOf(parentOf, id));
+  return out;
+}
+
+function chainOf(parentOf: ReadonlyMap<string, string | undefined>, id: string): Set<string> {
+  const out = new Set<string>();
+  for (let c: string | undefined = id; c !== undefined && !out.has(c); c = parentOf.get(c)) out.add(c);
+  return out;
+}
+
+/**
+ * Ids that can block an arrow between `from` and `to`: everything but the two ends, their ancestors and descendants.
+ * `anc` (from `ancestorSets`) avoids walking every candidate's parent chain per call.
+ */
+export function obstaclesFor(
+  parentOf: ReadonlyMap<string, string | undefined>, from: string, to: string, anc: ReadonlyMap<string, ReadonlySet<string>> = ancestorSets(parentOf),
+): string[] {
+  const chain = (id: string): ReadonlySet<string> => anc.get(id) ?? chainOf(parentOf, id);
+  const cf = chain(from), ct = chain(to);
+  const out: string[] = [];
+  for (const id of parentOf.keys()) {
+    if (cf.has(id) || ct.has(id)) continue;
+    const c = chain(id);
+    if (!c.has(from) && !c.has(to)) out.push(id); // not a descendant of an end
+  }
+  return out;
+}
+
+/** Cached `obstaclesFor` per (from, to) over one node structure: what each floating edge reads instead of re-deriving it. */
+export function obstacleIndex(parentOf: ReadonlyMap<string, string | undefined>): (from: string, to: string) => readonly string[] {
+  const anc = ancestorSets(parentOf);
+  const cache = new Map<string, string[]>();
+  return (from, to) => {
+    const key = `${from}\u0000${to}`;
+    let ids = cache.get(key);
+    if (ids === undefined) cache.set(key, (ids = obstaclesFor(parentOf, from, to, anc)));
+    return ids;
   };
-  const skip = new Set([...chain(from), ...chain(to)]);
-  return [...parentOf.keys()].filter((id) => {
-    if (skip.has(id)) return false;
-    return !chain(id).has(from) && !chain(id).has(to); // descendants of an end
-  });
 }
 
 const transposeRect = (r: Rect): Rect => ({ x: r.y, y: r.x, width: r.height, height: r.width });
@@ -49,10 +78,14 @@ const transposePt = (p: Pt): Pt => ({ x: p.y, y: p.x });
 interface Plan { side: 'right' | 'left'; union: Rect }
 
 /** Vertical-lane planning for stacked boxes (`a` above or below `b`). */
-function plan(a: Rect, b: Rect, obstacles: readonly Rect[]): Plan | null {
+function verticalEnds(a: Rect, b: Rect): [Pt, Pt] {
   const { source, target } = facingSides(a, b);
   const sy = source === 'bottom' ? a.y + a.height : a.y, ty = target === 'top' ? b.y : b.y + b.height;
-  const p = { x: a.x + a.width / 2, y: sy }, q = { x: b.x + b.width / 2, y: ty };
+  return [{ x: a.x + a.width / 2, y: sy }, { x: b.x + b.width / 2, y: ty }];
+}
+
+function plan(a: Rect, b: Rect, obstacles: readonly Rect[]): Plan | null {
+  const [p, q] = verticalEnds(a, b);
   const hit = obstacles.filter((o) => segmentHitsRect(p, q, o));
   if (hit.length === 0) return null;
   const all = [a, b, ...hit];
@@ -78,6 +111,23 @@ function build(a: Rect, b: Rect, pl: Plan, lane: number): Route {
 
 const isHorizontal = (a: Rect, b: Rect) => facingSides(a, b).source === 'left' || facingSides(a, b).source === 'right';
 
+/** Ends of the straight arrow `detourRoute` tests for obstacles (side centres; transposed for boxes side by side). */
+function straightEnds(a: Rect, b: Rect): [Pt, Pt] {
+  if (!isHorizontal(a, b)) return verticalEnds(a, b);
+  const [p, q] = verticalEnds(transposeRect(a), transposeRect(b));
+  return [transposePt(p), transposePt(q)];
+}
+
+/**
+ * Whether an obstacle lies on the straight arrow between `a` and `b`. Only such obstacles shape `detourRoute`, so
+ * `detourRoute(a, b, obstacles.filter(blocksStraight(a, b)), lane)` equals `detourRoute(a, b, obstacles, lane)`.
+ * (The slab test is symmetric in x/y, so testing in untransposed space matches the transposed plan.)
+ */
+export function blocksStraight(a: Rect, b: Rect): (r: Rect) => boolean {
+  const [p, q] = straightEnds(a, b);
+  return (r) => segmentHitsRect(p, q, r);
+}
+
 /**
  * A detour around obstacles in the way of the straight arrow, or null when the way is clear. Stacked boxes detour
  * through a vertical lane on the right/left; boxes side by side through a horizontal lane below/above.
@@ -99,10 +149,11 @@ export function assignLanes(
   edges: readonly { id: string; from: string; to: string }[], rects: ReadonlyMap<string, Rect>, parentOf: ReadonlyMap<string, string | undefined>,
 ): Map<string, number> {
   const bySide = new Map<LaneSide, string[]>();
+  const anc = ancestorSets(parentOf);
   for (const e of edges) {
     const a = rects.get(e.from), b = rects.get(e.to);
     if (a === undefined || b === undefined) continue;
-    const obs = obstaclesFor(parentOf, e.from, e.to).flatMap((id) => (rects.has(id) ? [rects.get(id)!] : []));
+    const obs = obstaclesFor(parentOf, e.from, e.to, anc).flatMap((id) => (rects.has(id) ? [rects.get(id)!] : []));
     const route = detourRoute(a, b, obs, 0);
     if (route === null) continue;
     const list = bySide.get(route.side);

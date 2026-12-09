@@ -1,8 +1,15 @@
-import { BaseEdge, Position, getBezierPath, useInternalNode, useNodes, useReactFlow, type EdgeProps, type InternalNode } from '@xyflow/react';
+import { createContext, useCallback, useContext } from 'react';
+import { BaseEdge, Position, getBezierPath, useEqualSelector, useNodesStore, type EdgeProps, type InternalNode, type NodesStore } from '@xyflow/react';
 import { facingSides, labelFraction, pointOnCubic, type Point, type Rect, type Side } from './floating';
-import { detourRoute, obstaclesFor, roundedPath } from './routing';
+import { blocksStraight, detourRoute, obstacleIndex, roundedPath } from './routing';
 
 const POS: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
+
+/**
+ * Obstacle ids per (from, to) over the drawn node structure (`obstacleIndex`), provided once by the canvas so each
+ * floating edge does not re-derive parents and ancestor chains on every node change. Null: derived from the store.
+ */
+export const FloatingGeometry = createContext<((from: string, to: string) => readonly string[]) | null>(null);
 
 const rectOf = (n: InternalNode): Rect => ({
   x: n.internals.positionAbsolute.x, y: n.internals.positionAbsolute.y,
@@ -17,21 +24,41 @@ function anchor(r: Rect, side: Side, offset: number): { x: number; y: number } {
   return { x: r.x + r.width, y: cy + offset };
 }
 
+/** What an edge's route depends on: its two boxes and the obstacles on the straight arrow between them. */
+interface Geometry { a: Rect; b: Rect; hits: Rect[] }
+
+const sameRect = (p: Rect, q: Rect) => p.x === q.x && p.y === q.y && p.width === q.width && p.height === q.height;
+const sameGeometry = (p: Geometry | null, q: Geometry | null): boolean =>
+  p === q || (p !== null && q !== null && sameRect(p.a, q.a) && sameRect(p.b, q.b)
+    && p.hits.length === q.hits.length && p.hits.every((h, i) => sameRect(h, q.hits[i])));
+
 /** Flow arrows and helper lines: each end sits on the side of its box that faces the other box. */
 export function FloatingEdge({ id, source, target, markerEnd, style, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, data }: EdgeProps) {
-  const s = useInternalNode(source);
-  const t = useInternalNode(target);
-  const nodes = useNodes();
-  const rf = useReactFlow();
-  if (s === undefined || t === undefined) return null;
-  const a = rectOf(s), b = rectOf(t);
-  const parentOf = new Map(nodes.map((n) => [n.id, n.parentId]));
-  const obstacles = obstaclesFor(parentOf, source, target).flatMap((nid) => {
-    const n = rf.getInternalNode(nid);
-    return n === undefined ? [] : [rectOf(n)];
-  });
+  const index = useContext(FloatingGeometry);
+  // Re-renders only when this edge's ends or the obstacles on its straight line move (a drag elsewhere is a no-op).
+  const select = useCallback((st: NodesStore): Geometry | null => {
+    const s = st.nodeLookup.get(source), t = st.nodeLookup.get(target);
+    if (s === undefined || t === undefined) return null;
+    const a = rectOf(s), b = rectOf(t);
+    const ids = index !== null ? index(source, target)
+      : obstacleIndex(new Map([...st.nodeLookup.values()].map((n) => [n.id, n.parentId])))(source, target);
+    const blocks = blocksStraight(a, b);
+    const hits: Rect[] = [];
+    const r: Rect = { x: 0, y: 0, width: 0, height: 0 }; // scratch: this runs for every edge on every store update
+    for (const nid of ids) {
+      const n = st.nodeLookup.get(nid);
+      if (n === undefined) continue;
+      r.x = n.internals.positionAbsolute.x; r.y = n.internals.positionAbsolute.y;
+      r.width = n.measured.width ?? n.width ?? 0; r.height = n.measured.height ?? n.height ?? 0;
+      if (blocks(r)) hits.push({ ...r });
+    }
+    return { a, b, hits };
+  }, [index, source, target]);
+  const geo = useNodesStore(useEqualSelector(select, sameGeometry));
+  if (geo === null) return null;
+  const { a, b } = geo;
   const lane = typeof data?.lane === 'number' ? data.lane : 0;
-  const route = detourRoute(a, b, obstacles, lane);
+  const route = detourRoute(a, b, geo.hits, lane);
   if (route !== null) {
     const f = labelFraction(lane); // staggered along the lane so neighbouring labels do not collide
     const [u, v] = [route.points[1], route.points[2]];

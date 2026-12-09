@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
-import { assignLanes, detourRoute, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
+import { ancestorSets, assignLanes, blocksStraight, detourRoute, obstacleIndex, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, labelFraction, pairIndexes, pairOffsets, pointOnCubic } from '../src/screens/graph/floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
@@ -306,6 +306,38 @@ describe('obstacle routing', () => {
       ['layer1', undefined], ['layer2', undefined], ['x', 'layer1'], ['y', 'layer2'], ['kid', 'x'], ['z', 'layer2'], ['mid', undefined],
     ]);
     expect(obstaclesFor(parent, 'x', 'y').sort()).toEqual(['mid', 'z']);
+  });
+
+  it('precomputed ancestor sets give the same obstacles; the index caches one list per pair', () => {
+    const parent = new Map<string, string | undefined>([
+      ['layer1', undefined], ['layer2', undefined], ['x', 'layer1'], ['y', 'layer2'], ['kid', 'x'], ['z', 'layer2'], ['mid', undefined],
+    ]);
+    const anc = ancestorSets(parent);
+    expect(anc.get('kid')).toEqual(new Set(['kid', 'x', 'layer1']));
+    expect(obstaclesFor(parent, 'x', 'y', anc)).toEqual(obstaclesFor(parent, 'x', 'y'));
+    const idx = obstacleIndex(parent);
+    expect([...idx('x', 'y')].sort()).toEqual(['mid', 'z']);
+    expect(idx('x', 'y')).toBe(idx('x', 'y'));
+  });
+
+  it('only obstacles on the straight arrow shape a detour (filtering by blocksStraight changes nothing)', () => {
+    let seed = 7;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return Math.floor((seed / 0x7fffffff) * n); };
+    let detours = 0;
+    for (let i = 0; i < 400; i++) {
+      const ra = r(rnd(1200), rnd(1200), 100 + rnd(200), 40 + rnd(120)), rb = r(rnd(1200), rnd(1200), 100 + rnd(200), 40 + rnd(120));
+      const obs = Array.from({ length: 8 }, () => r(rnd(1200), rnd(1200), 50 + rnd(300), 40 + rnd(200)));
+      const full = detourRoute(ra, rb, obs, i % 3);
+      if (full !== null) detours++;
+      expect(detourRoute(ra, rb, obs.filter(blocksStraight(ra, rb)), i % 3)).toEqual(full);
+    }
+    expect(detours).toBeGreaterThan(50);
+  });
+
+  it('floating edges read obstacles from the shared index, not from every node on each change', () => {
+    const src = readFileSync(resolve(__dirname, '../src/screens/graph/FloatingEdge.tsx'), 'utf8');
+    expect(src).not.toMatch(/useNodes\(/);
+    expect(src).toMatch(/obstacleIndex|FloatingGeometry/);
   });
 
   it('assigns lanes per side in id order, only to detouring edges', () => {
