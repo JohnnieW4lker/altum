@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Violation } from '@altum/core';
 import { mkGraph, mkMap } from '../../core/test/helpers';
-import { classView, mapView, systemView } from '../src/model/canvas';
+import { canvasView, classView, defaultOpen, mapView, systemView } from '../src/model/canvas';
 
 const map = () =>
   mkMap([
@@ -148,5 +148,49 @@ describe('mapView', () => {
     m.nodes.app.status = 'in-progress';
     expect(mapView(m, {}).nodes.find((n) => n.id === 'app')!.data.status).toBe('in-progress');
     expect(systemView(graph(), m, []).nodes.find((n) => n.id === 'arch:app')!.data.status).toBe('in-progress');
+  });
+});
+
+describe('canvasView / defaultOpen', () => {
+  const m = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }, { id: 'idle', kind: 'layer', name: 'Idle' }]);
+  const g = mkGraph(
+    [
+      { id: 'pay', kind: 'block', name: 'pay', parentId: 'arch:domain' },
+      { id: 'order', kind: 'class', name: 'order', parentId: 'arch:domain' },
+      { id: 'stripe', kind: 'class', name: 'stripe', parentId: 'pay' },
+      { id: 'lost', kind: 'class', name: 'lost', parentId: 'arch:gone' },
+    ],
+    [{ id: 'e1', from: 'order', to: 'stripe', kind: 'depends-on' }],
+  );
+  const v = canvasView(g, m, [viol('e1')]);
+  const node = (id: string) => v.nodes.find((n) => n.id === id)!;
+
+  it('nests map frames, blocks and classes', () => {
+    expect(node('stripe').parentId).toBe('pay');
+    expect(node('pay').parentId).toBe('arch:domain');
+    expect(node('order').parentId).toBe('arch:domain');
+    expect(node('lost').parentId).toBe('__unplaced');
+    expect(node('arch:domain').kind).toBe('frame');
+    expect(node('pay').kind).toBe('frame');
+    expect(node('order').kind).toBe('node');
+  });
+
+  it('dims untouched map elements and keeps every edge', () => {
+    expect(node('arch:idle').data.dimmed).toBe(true);
+    expect(node('arch:domain').data.dimmed).toBe(false);
+    expect(v.edges).toEqual([
+      { id: 'e1', from: 'order', to: 'stripe', kinds: ['depends-on'], count: 1, status: expect.anything(), violating: true },
+    ]);
+  });
+
+  it('opens top-level boxes with children plus ancestors of changed ids', () => {
+    const open = defaultOpen(v, new Set(['stripe']));
+    expect(open.has('arch:domain')).toBe(true);
+    expect(open.has('pay')).toBe(true);
+    const none = defaultOpen(v, new Set());
+    expect(none.has('arch:domain')).toBe(true);
+    expect(none.has('pay')).toBe(false);
+    expect(none.has('arch:idle')).toBe(false);
+    expect(defaultOpen(v, new Set(['e1'])).has('pay')).toBe(true);
   });
 });

@@ -182,6 +182,73 @@ export function classView(
   return { nodes, edges };
 }
 
+/** One nested model: map frames → graph nodes (system, block, class) under their nearest graph ancestor. */
+export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations: Violation[]): CanvasModel {
+  const touched = new Set<string>();
+  const nodes: CanvasNode[] = [];
+  const graphNodes = Object.values(graph.nodes).sort(byId);
+  const parents = new Map<string, string | undefined>();
+  let needUnplaced = false;
+  for (const n of graphNodes) {
+    const chain = chainOf(graph, map, n.id);
+    for (const m of archAncestors(graph, map, n.id)) touched.add(m);
+    const parent = chain.ancestors[0] ?? chain.arch ?? (chain.dangling ? UNPLACED_ID : undefined);
+    if (parent === UNPLACED_ID) needUnplaced = true;
+    parents.set(n.id, parent);
+  }
+
+  for (const m of Object.values(map.nodes).sort(byId)) {
+    const sum = mapSubtree(map, m.id).reduce((acc, id) => {
+      const p = progress(graph, ARCH + id);
+      return { done: acc.done + p.done, total: acc.total + p.total };
+    }, { done: 0, total: 0 });
+    nodes.push({
+      id: ARCH + m.id, kind: 'frame',
+      parentId: m.parentId !== null && has(map.nodes, m.parentId) ? ARCH + m.parentId : undefined,
+      data: {
+        name: m.name, nodeKind: m.kind, status: m.status, description: m.description,
+        dimmed: !touched.has(m.id), hiddenClassCount: 0, progress: sum, isBlock: false,
+      },
+    });
+  }
+  for (const n of graphNodes) {
+    const hasKids = graphNodes.some((c) => c.parentId === n.id);
+    nodes.push({ id: n.id, kind: hasKids ? 'frame' : 'node', parentId: parents.get(n.id), data: graphNodeData(graph, n, 0) });
+  }
+  if (needUnplaced) nodes.push(unplacedNode());
+
+  const violatingIds = new Set(violations.map((v) => v.edgeId));
+  const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId).map((e) => ({
+    id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
+    violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
+  }));
+  return { nodes, edges };
+}
+
+/** Boxes open when nothing is saved: top-level nodes with children, plus every ancestor of a changed id. */
+export function defaultOpen(model: CanvasModel, changed: ReadonlySet<string>): Set<string> {
+  const byNode = new Map(model.nodes.map((n) => [n.id, n]));
+  const hasKids = new Set(model.nodes.flatMap((n) => (n.parentId !== undefined ? [n.parentId] : [])));
+  const open = new Set<string>();
+  for (const n of model.nodes) if (n.parentId === undefined && hasKids.has(n.id)) open.add(n.id);
+  const mark = (id: string) => {
+    const seen = new Set<string>();
+    let cur = byNode.get(id)?.parentId;
+    while (cur !== undefined && !seen.has(cur)) {
+      seen.add(cur);
+      open.add(cur);
+      cur = byNode.get(cur)?.parentId;
+    }
+  };
+  const edgeById = new Map(model.edges.map((e) => [e.id, e]));
+  for (const id of changed) {
+    mark(id);
+    const e = edgeById.get(id);
+    if (e) { mark(e.from); mark(e.to); }
+  }
+  return open;
+}
+
 export function mapView(map: ArchitectureMap, touchedBy: Record<string, string[]>): CanvasModel {
   const nodes: CanvasNode[] = Object.values(map.nodes).sort(byId).map((m) => ({
     id: m.id,
