@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Rule } from '@altum/core';
@@ -104,5 +104,49 @@ describe('PathsEditor', () => {
     await userEvent.tab();
     expect(await screen.findByText('not saved')).toBeTruthy();
     expect((screen.getByLabelText('Path 1') as HTMLInputElement).value).toBe('ab');
+  });
+});
+
+describe('RulesEditor write results', () => {
+  it('a failed add keeps the draft and shows not saved; a retry can succeed', async () => {
+    const onChange = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce({});
+    render(<RulesEditor rules={[]} mapNodes={nodes()} onChange={onChange} />);
+    await userEvent.selectOptions(screen.getByLabelText('Rule type'), 'note');
+    await userEvent.type(screen.getByLabelText('Text'), 'keep me');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(await screen.findByText('not saved')).toBeTruthy();
+    expect((screen.getByLabelText('Text') as HTMLInputElement).value).toBe('keep me');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    await waitFor(() => expect(screen.queryByText('not saved')).toBeNull());
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect((screen.getByLabelText('Rule type') as HTMLSelectElement).value).toBe('may-not-depend-on');
+  });
+
+  it('a throwing write also keeps the draft', async () => {
+    const onChange = vi.fn().mockRejectedValue(new Error('boom'));
+    render(<RulesEditor rules={[]} mapNodes={nodes()} onChange={onChange} />);
+    await userEvent.selectOptions(screen.getByLabelText('Rule type'), 'note');
+    await userEvent.type(screen.getByLabelText('Text'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(await screen.findByText('not saved')).toBeTruthy();
+    expect((screen.getByLabelText('Text') as HTMLInputElement).value).toBe('x');
+  });
+
+  it('a second add/remove while one is pending is blocked, then goes out with both rules', async () => {
+    let resolve!: (v: unknown) => void;
+    const onChange = vi.fn().mockImplementationOnce(() => new Promise((r) => { resolve = r; })).mockResolvedValue({});
+    const { rerender } = render(<RulesEditor rules={[]} mapNodes={nodes()} onChange={onChange} />);
+    await userEvent.selectOptions(screen.getByLabelText('Rule type'), 'note');
+    await userEvent.type(screen.getByLabelText('Text'), 'one');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect((screen.getByRole('button', { name: 'Add rule' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await act(async () => { resolve({}); });
+    rerender(<RulesEditor rules={[{ type: 'note', text: 'one' }]} mapNodes={nodes()} onChange={onChange} />);
+    await userEvent.selectOptions(screen.getByLabelText('Rule type'), 'note');
+    await userEvent.type(screen.getByLabelText('Text'), 'two');
+    await userEvent.click(screen.getByRole('button', { name: 'Add rule' }));
+    expect(onChange).toHaveBeenLastCalledWith([{ type: 'note', text: 'one' }, { type: 'note', text: 'two' }]);
   });
 });

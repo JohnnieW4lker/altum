@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SYSTEM_KINDS, ruleText, type ArchitectureMap, type NodeKind, type Rule } from '@altum/core';
 
 type RuleType = Rule['type'];
@@ -50,24 +50,44 @@ export function RulesEditor({ rules, mapNodes, onChange }: {
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const rule = toRule(draft);
 
-  const submit = () => {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const inflight = useRef(false);
+  /** One write at a time (the next list is built from the committed `rules`); false/null/throw means not saved. */
+  const run = async (next: Rule[]): Promise<boolean> => {
+    if (inflight.current) return false;
+    inflight.current = true;
+    setBusy(true);
+    try {
+      const r = await onChange(next);
+      const ok = r !== false && r !== null;
+      setFailed(!ok);
+      return ok;
+    } catch {
+      setFailed(true);
+      return false;
+    } finally {
+      inflight.current = false;
+      setBusy(false);
+    }
+  };
+  const reset = () => { setEditing(null); setDraft(blank(firstId)); };
+  const submit = async () => {
     if (rule === null) return;
-    void onChange(editing === null ? [...rules, rule] : rules.map((r, i) => (i === editing ? rule : r)));
-    setEditing(null);
-    setDraft(blank(firstId));
+    if (await run(editing === null ? [...rules, rule] : rules.map((r, i) => (i === editing ? rule : r)))) reset();
   };
   const nodeOptions = options.map((m) => <option key={m.id} value={m.id}>{`${m.name} (${m.id})`}</option>);
   return (
     <fieldset className="sp-rules">
-      <legend>Rules</legend>
+      <legend>Rules{failed && <span className="not-saved"> not saved</span>}</legend>
       <ul>
         {rules.map((r, i) => (
           <li key={i} className="sp-row">
             <span className="sp-rule-text">{ruleText(r)}</span>
             <button type="button" aria-label={`Edit rule ${i + 1}`} onClick={() => { setEditing(i); setDraft(toDraft(r, firstId)); }}>Edit</button>
             <button
-              type="button" aria-label={`Remove rule ${i + 1}`}
-              onClick={() => { if (editing === i) { setEditing(null); setDraft(blank(firstId)); } void onChange(rules.filter((_, j) => j !== i)); }}
+              type="button" aria-label={`Remove rule ${i + 1}`} disabled={busy}
+              onClick={() => { void run(rules.filter((_, j) => j !== i)).then((ok) => { if (ok && editing === i) reset(); }); }}
             >
               ×
             </button>
@@ -117,7 +137,7 @@ export function RulesEditor({ rules, mapNodes, onChange }: {
           </label>
         )}
         <div className="sp-actions">
-          <button type="button" disabled={rule === null} onClick={submit}>{editing === null ? 'Add rule' : 'Save rule'}</button>
+          <button type="button" disabled={rule === null || busy} onClick={() => { void submit(); }}>{editing === null ? 'Add rule' : 'Save rule'}</button>
           {editing !== null && <button type="button" onClick={() => { setEditing(null); setDraft(blank(firstId)); }}>Cancel</button>}
         </div>
       </div>
