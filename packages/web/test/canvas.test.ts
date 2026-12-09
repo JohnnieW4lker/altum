@@ -124,3 +124,40 @@ describe('canvasView robustness', () => {
     expect(canvasView(g, m, []).edges).toEqual([]);
   });
 });
+
+describe('canvasView progress rollup', () => {
+  const m = mkMap([
+    { id: 'domain', kind: 'layer', name: 'Domain' },
+    { id: 'orders', kind: 'module', name: 'Orders', parentId: 'domain' },
+    { id: 'idle', kind: 'layer', name: 'Idle' },
+  ]);
+  const g = mkGraph([
+    { id: 'pay', kind: 'block', name: 'pay', parentId: 'arch:orders' },
+    { id: 'sub', kind: 'block', name: 'sub', parentId: 'pay' },
+    { id: 'a', kind: 'class', name: 'a', parentId: 'sub', status: 'done' },
+    { id: 'b', kind: 'class', name: 'b', parentId: 'pay', status: 'proposed' },
+    { id: 'leafBlock', kind: 'block', name: 'leafBlock', parentId: 'pay', status: 'done' },
+    { id: 'old', kind: 'class', name: 'old', parentId: 'pay', status: 'existing' },
+    { id: 'top', kind: 'class', name: 'top', parentId: 'arch:domain', status: 'done' },
+  ]);
+  const v = canvasView(g, m, []);
+  const p = (id: string) => v.nodes.find((n) => n.id === id)!.data.progress;
+
+  it('a graph block counts class leaves and childless blocks in its subtree, skipping existing', () => {
+    expect(p('pay')).toEqual({ done: 2, total: 3 });
+    expect(p('sub')).toEqual({ done: 1, total: 1 });
+    expect(p('a')).toBeNull();
+    expect(p('leafBlock')).toBeNull();
+  });
+
+  it('a map frame sums progress over its whole map subtree', () => {
+    expect(p('arch:orders')).toEqual({ done: 2, total: 3 });
+    expect(p('arch:domain')).toEqual({ done: 3, total: 4 });
+    expect(p('arch:idle')).toEqual({ done: 0, total: 0 });
+  });
+
+  it('a block status rolls up from its leaves', () => {
+    expect(v.nodes.find((n) => n.id === 'pay')!.data.status).toBe('in-progress');
+    expect(v.nodes.find((n) => n.id === 'sub')!.data.status).toBe('done');
+  });
+});

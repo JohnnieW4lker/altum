@@ -1,4 +1,4 @@
-import { archAncestors, effectiveStatus, progress } from '@altum/core';
+import { CLASS_KINDS, archAncestors } from '@altum/core';
 import type {
   ArchitectureMap, BranchGraph, EdgeKind, GNode, NodeKind, Status, Violation,
 } from '@altum/core';
@@ -62,20 +62,70 @@ function unplacedNode(): CanvasNode {
   };
 }
 
-function mapSubtree(map: ArchitectureMap, rootId: string): string[] {
-  const out = [rootId];
-  for (let i = 0; i < out.length; i++) {
-    for (const n of Object.values(map.nodes)) if (n.parentId === out[i] && !out.includes(n.id)) out.push(n.id);
-  }
-  return out;
+const STATUS_BIT: Record<Status, number> = {
+  proposed: 1, approved: 2, 'in-progress': 4, done: 8, missing: 16, removed: 32, existing: 64,
+};
+
+/** `effectiveStatus` from core, computed from the bit set of leaf statuses below a node. */
+function statusFromLeaves(own: Status, mask: number): Status {
+  if (mask === 0) return own;
+  const B = STATUS_BIT;
+  if ((mask & ~(B.done | B.existing)) === 0) return 'done';
+  if (mask & B.missing) return 'missing';
+  if (mask & (B['in-progress'] | B.done)) return 'in-progress';
+  if (mask === B.approved) return 'approved';
+  return 'proposed';
 }
 
-function graphNodeData(graph: BranchGraph, n: GNode, hiddenClassCount: number): CanvasNode['data'] {
-  const hasKids = Object.values(graph.nodes).some((c) => c.parentId === n.id);
-  return {
-    name: n.name, nodeKind: n.kind, status: effectiveStatus(graph, n.id), description: n.description,
-    dimmed: false, hiddenClassCount, progress: hasKids ? progress(graph, n.id) : null, isBlock: n.kind === 'block',
+interface Rollup { done: number; total: number; leafMask: number }
+
+/**
+ * Per graph node: core's `progress(graph, id)` and the leaf-status mask behind `effectiveStatus`, in one bottom-up
+ * pass over a parent → children index (core's versions rescan every node per call, quadratic on big graphs).
+ * Nodes that sit on or under a parent cycle are not reachable from a root; they fall back to an exact walk.
+ */
+function graphRollups(graph: BranchGraph, kids: Map<string, GNode[]>): Map<string, Rollup> {
+  const out = new Map<string, Rollup>();
+  const childless = (id: string) => (kids.get(id)?.length ?? 0) === 0;
+  const counts = (c: GNode) => (CLASS_KINDS as readonly string[]).includes(c.kind) || (c.kind === 'block' && childless(c.id));
+  const add = (acc: Rollup, c: GNode) => {
+    if (counts(c) && c.status !== 'existing' && c.status !== 'removed') { acc.total++; if (c.status === 'done') acc.done++; }
+    if (c.status !== 'removed' && childless(c.id)) acc.leafMask |= STATUS_BIT[c.status];
   };
+  // Iterative post-order from every root (a node whose parent is not a graph node).
+  for (const root of Object.values(graph.nodes)) {
+    if (root.parentId !== null && has(graph.nodes, root.parentId)) continue;
+    const stack: { id: string; i: number }[] = [{ id: root.id, i: 0 }];
+    while (stack.length > 0) {
+      const top = stack[stack.length - 1];
+      const ch = kids.get(top.id) ?? [];
+      if (top.i < ch.length) { stack.push({ id: ch[top.i++].id, i: 0 }); continue; }
+      stack.pop();
+      const acc: Rollup = { done: 0, total: 0, leafMask: 0 };
+      for (const c of ch) {
+        add(acc, c);
+        const r = out.get(c.id)!;
+        acc.done += r.done; acc.total += r.total; acc.leafMask |= r.leafMask;
+      }
+      out.set(top.id, acc);
+    }
+  }
+  for (const n of Object.values(graph.nodes)) {
+    if (out.has(n.id)) continue;
+    const acc: Rollup = { done: 0, total: 0, leafMask: 0 };
+    const seen = new Set<string>([n.id]);
+    const stack = [n.id];
+    while (stack.length > 0) {
+      for (const c of kids.get(stack.pop()!) ?? []) {
+        if (seen.has(c.id)) continue;
+        seen.add(c.id);
+        add(acc, c);
+        stack.push(c.id);
+      }
+    }
+    out.set(n.id, acc);
+  }
+  return out;
 }
 
 /** One nested model: map frames → graph nodes (system, block, class) under their nearest graph ancestor. */
@@ -83,7 +133,21 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
   const touched = new Set<string>();
   const nodes: CanvasNode[] = [];
   const graphNodes = Object.values(graph.nodes).sort(byId);
+  // Raw parentId → children (graph nodes; keys may be graph ids or `arch:` refs), built once.
+  const kids = new Map<string, GNode[]>();
+  for (const n of graphNodes) {
+    if (n.parentId === null) continue;
+    const list = kids.get(n.parentId);
+    if (list === undefined) kids.set(n.parentId, [n]); else list.push(n);
+  }
+  const mapKids = new Map<string, string[]>();
+  for (const m of Object.values(map.nodes)) {
+    if (m.parentId === null) continue;
+    const list = mapKids.get(m.parentId);
+    if (list === undefined) mapKids.set(m.parentId, [m.id]); else list.push(m.id);
+  }
   const parents = new Map<string, string | undefined>();
+  const canvasParents = new Set<string>();
   let needUnplaced = false;
   for (const n of graphNodes) {
     const chain = chainOf(graph, map, n.id);
@@ -91,15 +155,37 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
     const parent = chain.cycle ? UNPLACED_ID : chain.ancestors[0] ?? chain.arch ?? (chain.dangling ? UNPLACED_ID : undefined);
     if (parent === UNPLACED_ID) needUnplaced = true;
     parents.set(n.id, parent);
+    if (parent !== undefined) canvasParents.add(parent);
   }
+  const roll = graphRollups(graph, kids);
+
+  // progress(graph, 'arch:<id>'): the graph nodes hung directly on the element, plus their subtrees.
+  const archProgress = new Map<string, { done: number; total: number }>();
+  const archOf = (id: string) => {
+    let p = archProgress.get(id);
+    if (p !== undefined) return p;
+    p = { done: 0, total: 0 };
+    for (const c of kids.get(ARCH + id) ?? []) {
+      const childless = (kids.get(c.id)?.length ?? 0) === 0;
+      const counts = (CLASS_KINDS as readonly string[]).includes(c.kind) || (c.kind === 'block' && childless);
+      if (counts && c.status !== 'existing' && c.status !== 'removed') { p.total++; if (c.status === 'done') p.done++; }
+      const r = roll.get(c.id)!;
+      p.done += r.done; p.total += r.total;
+    }
+    archProgress.set(id, p);
+    return p;
+  };
 
   for (const m of Object.values(map.nodes).sort(byId)) {
-    const sum = mapSubtree(map, m.id).reduce((acc, id) => {
-      const p = progress(graph, ARCH + id);
-      return { done: acc.done + p.done, total: acc.total + p.total };
-    }, { done: 0, total: 0 });
-    const hasKids = Object.values(map.nodes).some((c) => c.parentId === m.id)
-      || [...parents.values()].includes(ARCH + m.id);
+    // The element's map subtree (itself included, cycle-safe), summed.
+    const sub = [m.id];
+    const inSub = new Set(sub);
+    for (let i = 0; i < sub.length; i++) {
+      for (const c of mapKids.get(sub[i]) ?? []) if (!inSub.has(c)) { inSub.add(c); sub.push(c); }
+    }
+    const sum = { done: 0, total: 0 };
+    for (const id of sub) { const p = archOf(id); sum.done += p.done; sum.total += p.total; }
+    const hasKids = (mapKids.get(m.id)?.length ?? 0) > 0 || canvasParents.has(ARCH + m.id);
     nodes.push({
       id: ARCH + m.id, kind: hasKids ? 'frame' : 'node',
       parentId: m.parentId !== null && has(map.nodes, m.parentId) ? ARCH + m.parentId : undefined,
@@ -110,8 +196,15 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
     });
   }
   for (const n of graphNodes) {
-    const hasKids = graphNodes.some((c) => c.parentId === n.id);
-    nodes.push({ id: n.id, kind: hasKids ? 'frame' : 'node', parentId: parents.get(n.id), data: graphNodeData(graph, n, 0) });
+    const hasKids = (kids.get(n.id)?.length ?? 0) > 0;
+    const r = roll.get(n.id)!;
+    nodes.push({
+      id: n.id, kind: hasKids ? 'frame' : 'node', parentId: parents.get(n.id),
+      data: {
+        name: n.name, nodeKind: n.kind, status: statusFromLeaves(n.status, r.leafMask), description: n.description,
+        dimmed: false, hiddenClassCount: 0, progress: hasKids ? { done: r.done, total: r.total } : null, isBlock: n.kind === 'block',
+      },
+    });
   }
   if (needUnplaced) nodes.push(unplacedNode());
 
@@ -126,7 +219,10 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
   return { nodes, edges };
 }
 
-/** Boxes open when nothing is saved: top-level nodes with children, plus every ancestor of a changed id. */
+/**
+ * Boxes open when nothing is saved: top-level nodes with children, plus every ancestor of a changed element (a node,
+ * or either endpoint of a changed edge). A changed box itself stays closed: only boxes a change is inside open.
+ */
 export function defaultOpen(model: CanvasModel, changed: ReadonlySet<string>): Set<string> {
   const byNode = new Map(model.nodes.map((n) => [n.id, n]));
   const hasKids = new Set(model.nodes.flatMap((n) => (n.parentId !== undefined ? [n.parentId] : [])));
