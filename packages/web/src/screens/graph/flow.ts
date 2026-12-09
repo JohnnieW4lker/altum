@@ -1,6 +1,7 @@
 import { MarkerType, type Edge } from '@xyflow/react';
 import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../../model/canvas';
+import type { DiffMark } from '../../model/diff';
 
 export type ViewName = 'system' | 'class';
 
@@ -24,6 +25,24 @@ export function toFlowEdge(e: CanvasEdge, extraClass = ''): Edge {
       : removed ? { style: { strokeDasharray: '2 3', opacity: 0.5 } } : {}),
     ...(removed ? { labelStyle: { textDecoration: 'line-through' } } : {}),
   };
+}
+
+const MARK_RANK: Record<DiffMark, number> = { changed: 1, added: 2, removed: 3 };
+
+/**
+ * Extra CSS classes for an arrow. A merged `agg:` arrow stands for several original edges: it is highlighted when
+ * any member is, and carries the strongest member diff mark (removed > added > changed).
+ */
+export function edgeMarkClasses(
+  e: CanvasEdge, marks: ReadonlyMap<string, DiffMark> | undefined, highlighted: ReadonlySet<string> | undefined,
+): string {
+  const ids = e.memberIds ?? [e.id];
+  let best: DiffMark | undefined;
+  for (const id of ids) {
+    const m = marks?.get(id);
+    if (m !== undefined && (best === undefined || MARK_RANK[m] > MARK_RANK[best])) best = m;
+  }
+  return [best !== undefined ? `edge-diff-${best}` : '', ids.some((i) => highlighted?.has(i)) ? 'edge-highlighted' : ''].filter(Boolean).join(' ');
 }
 
 export interface VisibleModel {

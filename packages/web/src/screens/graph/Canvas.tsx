@@ -6,16 +6,17 @@ import {
 import '@xyflow/react/dist/style.css';
 import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
-import { UNPLACED_ID, classView, mapView, systemView, type CanvasNode } from '../../model/canvas';
-import { autoLayout, collapsedIds, dragPositions, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
+import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasNode } from '../../model/canvas';
+import { autoLayout, dragPositions, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
-import { collapseModel, toFlowEdge, viewKey, type ViewName } from './flow';
+import { collapseModel, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
 const FRAME = { width: 220, height: 120 };
 const DRILLABLE = new Set(['block', 'module', 'layer', 'container', 'system']);
+const EMPTY: ReadonlySet<string> = new Set();
 
 type FlowData = NodeCardData & { highlighted?: boolean };
 
@@ -54,9 +55,12 @@ export interface CanvasEdit {
 }
 
 export interface CanvasProps {
-  /** A branch graph (system / class views) or, for the architecture screen, the map itself (nested boxes). */
+  /** A branch graph (one nested canvas) or, for the architecture screen, the map itself (nested boxes). */
   graph: Doc; map: ArchitectureMap; violations: Violation[];
-  view: ViewName; scope: string | null;
+  /** Focused box (double-click): the view fits it and everything outside it is dimmed. */
+  focus: string | null;
+  /** Unseen-change ids (graph nodes and edges): default-open state and the `K changed` summary of closed boxes. */
+  changedIds?: ReadonlySet<string>;
   /** Architecture map only: map id → branches whose active graphs touch it. */
   touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
@@ -70,10 +74,10 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
-  const key = isMap ? 'architecture' : viewKey(view, scope);
+  const key = isMap ? 'architecture' : 'canvas';
   const [overrides, setOverrides] = useState<Record<string, SavedLayout>>({});
   // A fresh fetch carries the persisted layout, so local optimistic entries are obsolete.
   useEffect(() => { setOverrides({}); }, [graph.layout]);
@@ -82,16 +86,29 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
     () => ({ ...(Object.hasOwn(graph.layout, key) ? graph.layout[key] : {}), ...(overrides[key] ?? {}) }),
     [graph.layout, overrides, key],
   );
-  const collapsed = useMemo(() => (view === 'class' ? collapsedIds(saved) : new Set<string>()), [view, saved]);
-
   const model = useMemo(
-    () => {
-      if (graph.type === 'architecture') return mapView(graph, touchedBy ?? {});
-      return view === 'system' ? systemView(graph, map, violations) : classView(graph, map, violations, scope);
-    },
-    [graph, map, violations, view, scope, touchedBy],
+    () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {}) : canvasView(graph, map, violations)),
+    [graph, map, violations, touchedBy],
   );
-  const vis = useMemo(() => collapseModel(model, collapsed), [model, collapsed]);
+  // The past view has no unseen set; its diff marks play that role so a ghost is never hidden in a closed box.
+  const changed = useMemo<ReadonlySet<string>>(
+    () => (readOnly ? new Set(diffMarks?.keys() ?? []) : changedIds),
+    [readOnly, diffMarks, changedIds],
+  );
+  const hasKids = useMemo(() => new Set(model.nodes.flatMap((n) => (n.parentId !== undefined ? [n.parentId] : []))), [model]);
+  // Effective closed set: a saved entry wins (`collapsed: true` closed, otherwise open); with none, the default applies.
+  const collapsed = useMemo(() => {
+    const out = new Set<string>();
+    if (isMap) return out;
+    const open = defaultOpen(model, changed);
+    const known = new Set(model.nodes.map((n) => n.id));
+    for (const id of hasKids) {
+      if (id === UNPLACED_ID || !known.has(id)) continue;
+      if (Object.hasOwn(saved, id)) { if (saved[id].collapsed === true) out.add(id); } else if (!open.has(id)) out.add(id);
+    }
+    return out;
+  }, [isMap, model, changed, hasKids, saved]);
+  const vis = useMemo(() => collapseModel(model, collapsed, changed), [model, collapsed, changed]);
 
   const sig = useMemo(
     () => JSON.stringify([key, vis.nodes.map((n) => [n.id, n.parentId, n.kind]), vis.edges.map((e) => [e.from, e.to])]),
@@ -125,24 +142,56 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
   const toggleCollapse = useCallback((id: string) => {
     const box = merged?.[id];
     const pos = { x: box?.x ?? 0, y: box?.y ?? 0 };
-    const entry = collapsed.has(id) ? pos : { ...pos, collapsed: true };
-    persist({ [id]: entry }, { [id]: entry });
-  }, [merged, collapsed, persist]);
+    // Pin drawn siblings exactly like a drop does (with their effective closed state), then flip this box.
+    const positions = dragPositions(merged ?? {}, saved, collapsed, id, pos);
+    positions[id] = collapsed.has(id) ? pos : { ...pos, collapsed: true };
+    persist(positions, positions);
+  }, [merged, saved, collapsed, persist]);
 
+  // Tidy is async: it must record the open/closed state as of when it lands, not when it started.
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
   const tidy = useCallback(async () => {
     try {
       const { nodes, edges } = visRef.current;
       const boxes = await autoLayout(nodes, edges, sizeOf);
       const positions: Positions = {};
       for (const id of Object.keys(boxes)) {
-        positions[id] = { x: boxes[id].x, y: boxes[id].y, ...(collapsed.has(id) ? { collapsed: true } : {}) };
+        positions[id] = { x: boxes[id].x, y: boxes[id].y, ...(collapsedRef.current.has(id) ? { collapsed: true } : {}) };
       }
       persist(positions, positions);
       if (sigRef.current === sig) setAuto({ sig, boxes });
     } catch (e) {
       onError?.(e instanceof Error ? e.message : String(e));
     }
-  }, [collapsed, persist, sig, onError]);
+  }, [persist, sig, onError]);
+
+  // Boxes outside the focus (neither it nor inside it) are dimmed.
+  const outside = useMemo(() => {
+    const out = new Set<string>();
+    if (focus === null) return out;
+    const parentOf = new Map(vis.nodes.map((n) => [n.id, n.parentId]));
+    for (const n of vis.nodes) {
+      let cur: string | undefined = n.id;
+      const seen = new Set<string>();
+      let inside = false;
+      while (cur !== undefined && !seen.has(cur)) {
+        if (cur === focus) { inside = true; break; }
+        seen.add(cur);
+        cur = parentOf.get(cur);
+      }
+      if (!inside) out.add(n.id);
+    }
+    return out;
+  }, [focus, vis.nodes]);
+  const focusShown = focus !== null && vis.nodes.some((n) => n.id === focus);
+  const prevFocus = useRef<string | null>(null);
+  const ready = merged !== null;
+  useEffect(() => {
+    if (!ready || prevFocus.current === focus) return;
+    prevFocus.current = focus;
+    void rf.fitView(focusShown ? { nodes: [{ id: focus! }], padding: 0.15, duration: 300 } : { padding: 0.15, duration: 300 });
+  }, [focus, focusShown, ready, rf]);
 
   const builtNodes = useMemo((): Node<FlowData>[] | null => {
     if (merged === null) return null;
@@ -155,17 +204,18 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
         const frame = n.kind !== 'node';
         const size = sizeOf(n);
         const isCollapsed = collapsed.has(n.id);
-        const canCollapse = !readOnly && !isMap && view === 'class' && n.id !== UNPLACED_ID && (frame || isCollapsed);
-        const drillable = !isMap && n.id !== UNPLACED_ID && n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind);
+        const canCollapse = !readOnly && !isMap && n.id !== UNPLACED_ID && hasKids.has(n.id);
+        const drillable = !isMap && n.id !== UNPLACED_ID && ((n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind)) || hasKids.has(n.id));
         return {
           id: n.id, type: 'card',
           position: { x: b.x, y: b.y },
           ...(n.parentId !== undefined && byId.has(n.parentId) ? { parentId: n.parentId } : {}),
           width: b.width ?? size.width, height: b.height ?? size.height,
           draggable: edit !== undefined && n.id !== UNPLACED_ID,
+          ...(outside.has(n.id) ? { className: 'dimmed-out' } : {}),
           data: {
             ...n.data, frame, collapsed: isCollapsed,
-            ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0 } : {}),
+            ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0, summary: vis.summary.get(n.id) ?? { classes: 0, changed: 0 } } : {}),
             ...(canCollapse ? { onToggleCollapse: () => toggleCollapse(n.id) } : {}),
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
             ...(edit !== undefined && (n.data.isBlock || isMap) ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
@@ -174,11 +224,10 @@ function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, h
           },
         };
       });
-  }, [merged, vis, collapsed, view, readOnly, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
+  }, [merged, vis, collapsed, hasKids, outside, readOnly, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map((e) => {
-    const mark = diffMarks?.get(e.id);
-    const extra = [mark !== undefined ? `edge-diff-${mark}` : '', highlightedIds?.has(e.id) ? 'edge-highlighted' : ''].filter(Boolean).join(' ');
+    const extra = edgeMarkClasses(e, diffMarks, highlightedIds);
     return toFlowEdge(e, extra);
   })), [merged, vis.edges, diffMarks, highlightedIds]);
 

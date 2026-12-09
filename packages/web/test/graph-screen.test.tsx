@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Violation } from '@altum/core';
+import type { ChangeRecord, Violation } from '@altum/core';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { Chat, GraphBundle, ProjectEntry } from '../src/api';
 import type { LiveEvent } from '../src/live';
@@ -33,9 +33,11 @@ const bundle = (rev = 5): GraphBundle => {
     [
       { id: 'Order', kind: 'class', name: 'Order', parentId: 'arch:orders' },
       { id: 'PlaceOrder', kind: 'class', name: 'PlaceOrder', parentId: 'arch:app' },
-      { id: 'payments', kind: 'block', name: 'Payment integration' },
+      { id: 'payments', kind: 'block', name: 'Payment integration', parentId: 'arch:app' },
       { id: 'PaymentGateway', kind: 'interface', name: 'PaymentGateway', parentId: 'payments', status: 'done' },
       { id: 'StripeGateway', kind: 'class', name: 'StripeGateway', parentId: 'payments' },
+      { id: 'search', kind: 'block', name: 'Search', parentId: 'arch:app' },
+      { id: 'Index', kind: 'class', name: 'Index', parentId: 'search' },
     ],
     [{ id: 'e2', from: 'Order', to: 'PaymentGateway', kind: 'depends-on' }],
   );
@@ -53,6 +55,14 @@ const bundle = (rev = 5): GraphBundle => {
     edgeId: 'e2', ruleOwner: 'domain', rule: { type: 'may-not-depend-on', target: 'infra' }, message: 'Domain must not depend on infra',
   };
   return { graph, map, violations: [v], unseen: [], previousSeen: 0 };
+};
+/** An unseen edit to StripeGateway, which sits inside the otherwise untouched `payments` block. */
+const stripeChange = (): ChangeRecord[] => {
+  const node = bundle().graph.nodes.StripeGateway;
+  return [{
+    revision: 5, actor: 'agent:claude-code:c1', at: '2026-01-01T10:00:00Z',
+    changes: [{ target: 'node', id: 'StripeGateway', action: 'update', fields: ['description'], before: { ...node, description: 'old' }, after: node }],
+  }];
 };
 const entry = (): ProjectEntry => ({
   id: 'p1', name: 'shop', root: '/shop', createdAt: '2026-01-01T00:00:00Z', hasMap: true, mapUnseenByUser: 0,
@@ -94,7 +104,7 @@ describe('GraphScreen', () => {
     renderScreen();
     expect(await screen.findByRole('heading', { name: 'feat/orders' })).toBeTruthy();
     expect(screen.getByText('rev 5')).toBeTruthy();
-    expect(screen.getByText('1/4 done')).toBeTruthy();
+    expect(screen.getByText('1/5 done')).toBeTruthy();
     expect(screen.getByText('live')).toBeTruthy();
     expect(screen.getByText('base master')).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Build orders/)).toBeTruthy());
@@ -108,33 +118,77 @@ describe('GraphScreen', () => {
     expect(await screen.findByText('offline')).toBeTruthy();
   });
 
-  it('system view shows frames and the block as a card with its class count', async () => {
+  it('renders one canvas without System/Class tabs; an untouched block is closed with a class count', async () => {
     renderScreen();
     expect(await screen.findByText('Payment integration')).toBeTruthy();
+    expect(screen.queryByRole('tab')).toBeNull();
     expect(screen.getByText('Domain')).toBeTruthy();
     expect(screen.getByText('2 classes')).toBeTruthy();
+    expect(screen.getAllByText('1 class')).toHaveLength(2); // Orders and Search
     expect(screen.queryByText('StripeGateway')).toBeNull();
-  });
-
-  it('class tab shows class nodes', async () => {
-    renderScreen();
-    await screen.findByText('Payment integration');
-    await userEvent.click(screen.getByRole('tab', { name: 'Class' }));
-    expect(await screen.findByText('StripeGateway')).toBeTruthy();
     expect(screen.getByText('PlaceOrder')).toBeTruthy();
   });
 
-  it('double-click drills into a block with a breadcrumb that navigates back', async () => {
+  it('opens a block that holds an unseen change on first load, next to its class', async () => {
+    h.graph.mockResolvedValue({ ...bundle(), unseen: stripeChange() });
+    renderScreen();
+    expect(await screen.findByText('StripeGateway')).toBeTruthy();
+    expect(screen.getByText('Payment integration')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Collapse Payment integration' })).toBeTruthy();
+    expect(screen.getAllByText('1 class')).toHaveLength(2); // Orders and Search stay closed
+    expect(screen.queryByText('Index')).toBeNull();
+  });
+
+  it('the toggle saves collapsed under the canvas key and pins closed-by-default siblings closed', async () => {
+    h.graph.mockResolvedValue({ ...bundle(), unseen: stripeChange() });
+    renderScreen();
+    await screen.findByText('StripeGateway');
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse Payment integration' }));
+    await waitFor(() => expect(screen.queryByText('StripeGateway')).toBeNull());
+    expect(await screen.findByText('1 changed')).toBeTruthy();
+    expect(h.layout).toHaveBeenCalledWith('graph', 'g1', 'canvas', expect.objectContaining({
+      payments: expect.objectContaining({ collapsed: true }),
+      search: expect.objectContaining({ collapsed: true }),
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Expand Payment integration' }));
+    expect(await screen.findByText('StripeGateway')).toBeTruthy();
+    const last = h.layout.mock.calls[h.layout.mock.calls.length - 1];
+    expect(last[2]).toBe('canvas');
+    expect(last[3].payments.collapsed).toBeUndefined();
+  });
+
+  it('a saved collapsed entry wins over the unseen-change default after reload', async () => {
+    const b = { ...bundle(), unseen: stripeChange() };
+    b.graph.layout = { canvas: { payments: { x: 0, y: 0, collapsed: true } } };
+    h.graph.mockResolvedValue(b);
+    renderScreen();
+    expect(await screen.findByText('Payment integration')).toBeTruthy();
+    expect(await screen.findByText('1 changed')).toBeTruthy();
+    expect(screen.queryByText('StripeGateway')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Expand Payment integration' })).toBeTruthy();
+  });
+
+  it('a saved entry without collapsed keeps a box open', async () => {
+    const b = bundle();
+    b.graph.layout = { canvas: { payments: { x: 0, y: 0 } } };
+    h.graph.mockResolvedValue(b);
+    renderScreen();
+    expect(await screen.findByText('StripeGateway')).toBeTruthy();
+  });
+
+  it('double-click focuses a block with an All breadcrumb that clears the focus', async () => {
     renderScreen();
     // user-event's mousedown has no `view` in jsdom, which d3-zoom (pane) dereferences; fire the dblclick directly.
     fireEvent.doubleClick(await screen.findByText('Payment integration'));
     const nav = await screen.findByRole('navigation', { name: 'Breadcrumb' });
-    expect(nav.textContent).toBe('System › Payment integration');
-    expect(await screen.findByText('StripeGateway')).toBeTruthy();
-    expect(screen.queryByText('PlaceOrder')).toBeNull();
-    await userEvent.click(within(nav).getByRole('button', { name: 'System' }));
-    expect(await screen.findByText('2 classes')).toBeTruthy();
+    expect(nav.textContent).toBe('All › App › Payment integration');
+    const node = (t: string) => [...document.querySelectorAll<HTMLElement>('.react-flow__node')].find((n) => n.textContent?.includes(t))!;
+    expect(node('PlaceOrder').classList.contains('dimmed-out')).toBe(true);
+    expect(node('Search').classList.contains('dimmed-out')).toBe(true);
+    expect(node('Payment integration').classList.contains('dimmed-out')).toBe(false);
+    await userEvent.click(within(nav).getByRole('button', { name: 'All' }));
     expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    expect(document.querySelectorAll('.dimmed-out').length).toBe(0);
   });
 
   it('refetches on a higher revision, ignores an equal one, and refetches on reconnect', async () => {
@@ -197,31 +251,15 @@ describe('GraphScreen', () => {
     expect(await screen.findByText('chats home')).toBeTruthy();
   });
 
-  it('collapsing a block in class view hides its children and saves collapsed in the layout', async () => {
-    renderScreen();
-    await screen.findByText('Payment integration');
-    await userEvent.click(screen.getByRole('tab', { name: 'Class' }));
-    await screen.findByText('StripeGateway');
-    await userEvent.click(screen.getByRole('button', { name: 'Collapse Payment integration' }));
-    await waitFor(() => expect(screen.queryByText('StripeGateway')).toBeNull());
-    expect(screen.queryByText('PaymentGateway')).toBeNull();
-    expect(await screen.findByText('2 hidden')).toBeTruthy();
-    expect(h.layout).toHaveBeenCalledWith('graph', 'g1', 'class:all', {
-      payments: expect.objectContaining({ collapsed: true }),
-    });
-    await userEvent.click(screen.getByRole('button', { name: 'Expand Payment integration' }));
-    expect(await screen.findByText('StripeGateway')).toBeTruthy();
-  });
-
   it('Tidy saves auto-layout positions for the current view', async () => {
     renderScreen();
     await screen.findByText('Payment integration');
     await userEvent.click(screen.getByRole('button', { name: 'Tidy' }));
     await waitFor(() => expect(h.layout).toHaveBeenCalledTimes(1));
     const [docType, id, view, positions] = h.layout.mock.calls[0];
-    expect([docType, id, view]).toEqual(['graph', 'g1', 'system']);
+    expect([docType, id, view]).toEqual(['graph', 'g1', 'canvas']);
     expect(Object.keys(positions)).toContain('payments');
-    expect(positions.payments).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    expect(positions.payments).toEqual({ x: expect.any(Number), y: expect.any(Number), collapsed: true });
   });
 
   it('Archive calls graphState and reloads', async () => {

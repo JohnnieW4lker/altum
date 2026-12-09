@@ -110,7 +110,6 @@ describe('GraphScreen changes', () => {
     h.seen.mockResolvedValue({});
     const { container } = renderScreen();
     const badge = await screen.findByRole('button', { name: '3 changes' });
-    fireEvent.click(screen.getByRole('tab', { name: 'Class' }));
     expect(h.seen).not.toHaveBeenCalled();
     await waitFor(() => expect(container.querySelectorAll('.node-card.highlighted').length).toBe(2));
     fireEvent.click(badge);
@@ -141,11 +140,10 @@ describe('GraphScreen changes', () => {
     old.nodes.Gone = { ...old.nodes.Alpha, id: 'Gone', name: 'Gone' };
     h.docAt.mockResolvedValue(old);
     const { container } = renderScreen();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Class' }));
     fireEvent.click(await screen.findByRole('button', { name: 'History' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
     expect(await screen.findByText('Viewing revision 3 — read-only')).toBeTruthy();
-    await waitFor(() => expect(container.querySelectorAll('.node-card').length).toBe(2));
+    await waitFor(() => expect(container.querySelectorAll('.node-card').length).toBe(3)); // Domain frame + Alpha + Gone
     expect(screen.queryByRole('button', { name: 'Add node' })).toBeNull();
     fireEvent.click(screen.getByLabelText('Diff'));
     await waitFor(() => expect(container.querySelectorAll('.node-card.diff-added').length).toBe(1));
@@ -156,6 +154,37 @@ describe('GraphScreen changes', () => {
 });
 
 describe('read-only past view', () => {
+  it('opens on the unified canvas and draws the diff ghost of a removed class inside its (closed by default) block', async () => {
+    const withBlock = (rev: number, gone: boolean) => {
+      const g = mkGraph(
+        [
+          { id: 'payments', kind: 'block', name: 'Payments', parentId: 'arch:domain' },
+          { id: 'Alpha', kind: 'class', name: 'Alpha', parentId: 'payments' },
+          ...(gone ? [{ id: 'Gone', kind: 'class' as const, name: 'Gone', parentId: 'payments' }] : []),
+        ],
+      );
+      g.id = 'g1'; g.projectId = 'p1'; g.revision = rev; g.branch = 'feat/orders'; g.chatIds = ['c1', 'c2'];
+      return g;
+    };
+    h.graph.mockResolvedValue({
+      graph: withBlock(5, false), map: mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]), violations: [], unseen: [], previousSeen: 2,
+    });
+    h.docAt.mockResolvedValue(withBlock(2, true));
+    const { container } = renderScreen();
+    await screen.findByText('Payments');
+    expect(screen.queryByText('Alpha')).toBeNull(); // closed: nothing unseen inside
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    await screen.findByText('Viewing revision 3 — read-only');
+    expect(screen.queryByRole('tab')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Diff'));
+    await waitFor(() => expect(container.querySelectorAll('.node-card.diff-removed').length).toBe(1));
+    expect(screen.getByText('Gone')).toBeTruthy();
+    expect(screen.getByText('Alpha')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^(Collapse|Expand) / })).toBeNull(); // no layout writes in the past view
+    expect(h.layout).not.toHaveBeenCalled();
+  });
+
   it('a revision fetch that resolves after closing the drawer does not strand the canvas read-only', async () => {
     h.graph.mockResolvedValue(bundle([]));
     let resolveDoc: (d: unknown) => void = () => {};
@@ -174,7 +203,6 @@ describe('read-only past view', () => {
     h.graphDelete.mockResolvedValue({ revision: 6, warnings: [], violations: [] });
     h.docAt.mockResolvedValue(mk(3));
     const { container } = renderScreen();
-    fireEvent.click(await screen.findByRole('tab', { name: 'Class' }));
     // Build an undo entry with a real delete first, so Cmd+Z would have something to undo.
     fireEvent.click(await screen.findByText('Beta'));
     await screen.findByRole('complementary', { name: 'Details' });

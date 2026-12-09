@@ -7,6 +7,8 @@ export type NodeCardData = CanvasNode['data'] & {
   collapsed?: boolean;
   /** Descendants hidden by collapsing this node. */
   hiddenCount?: number;
+  /** Closed box: hidden class-level descendants and how many hidden descendants have an unseen change. */
+  summary?: { classes: number; changed: number };
   onToggleCollapse?: () => void;
   onOpen?: () => void;
   /** Editing: shows a button that adds a child under this block. */
@@ -56,7 +58,15 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
       {data.touchedBy !== undefined && data.touchedBy.length > 0 && (
         <div className="node-card-touched">touched by: {data.touchedBy.join(', ')}</div>
       )}
-      {data.collapsed && data.hiddenCount !== undefined && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
+      {data.collapsed && data.summary === undefined && data.hiddenCount !== undefined && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
+      {data.collapsed && data.summary !== undefined && (
+        <>
+          {data.summary.classes > 0
+            ? <div className="node-card-meta">{data.summary.classes} {data.summary.classes === 1 ? 'class' : 'classes'}</div>
+            : data.hiddenCount !== undefined && data.hiddenCount > 0 && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
+          {data.summary.changed > 0 && <div className="node-card-meta node-card-changed">{data.summary.changed} changed</div>}
+        </>
+      )}
       {!data.collapsed && classes > 0 && <div className="node-card-meta">{classes} {classes === 1 ? 'class' : 'classes'}</div>}
     </div>
   );

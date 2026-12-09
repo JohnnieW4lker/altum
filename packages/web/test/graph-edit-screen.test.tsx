@@ -107,7 +107,6 @@ describe('graph editing', () => {
     renderScreen();
     await select('Payment integration');
     expect(screen.queryByRole('button', { name: 'Add child' })).not.toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'Class' }));
     fireEvent.click(await screen.findByText('Gateway'));
     await waitFor(() => expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Gateway'));
     expect(screen.queryByRole('button', { name: 'Add child' })).toBeNull();
@@ -133,6 +132,20 @@ describe('graph editing', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add child to Payment integration' }));
     const dlg = screen.getByRole('dialog', { name: 'Add node' });
     expect(within(dlg).getByLabelText('Kind')).toHaveProperty('value', 'class');
+    await userEvent.type(within(dlg).getByLabelText('Name'), 'Stripe');
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'addNode', node: { id: 'stripe', kind: 'class', name: 'Stripe', parentId: 'payments' } },
+    ]));
+  });
+
+  it('Add node defaults its parent to the focused block', async () => {
+    h.graphOps.mockResolvedValue(ok(6));
+    renderScreen();
+    fireEvent.doubleClick(await screen.findByText('Payment integration'));
+    await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    await userEvent.click(screen.getByRole('button', { name: 'Add node' }));
+    const dlg = screen.getByRole('dialog', { name: 'Add node' });
     await userEvent.type(within(dlg).getByLabelText('Name'), 'Stripe');
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [

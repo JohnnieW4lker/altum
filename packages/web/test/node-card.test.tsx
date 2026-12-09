@@ -34,6 +34,18 @@ describe('NodeCard', () => {
     expect(screen.getByText('1/3')).toBeTruthy();
   });
 
+  it('a closed box shows its class and changed counts from the summary', () => {
+    render(<NodeCard data={data({ isBlock: true, nodeKind: 'block', collapsed: true, hiddenCount: 4, summary: { classes: 2, changed: 1 } })} />);
+    expect(screen.getByText('2 classes')).toBeTruthy();
+    expect(screen.getByText('1 changed')).toBeTruthy();
+  });
+
+  it('a closed box with one class and no changes says "1 class" only', () => {
+    render(<NodeCard data={data({ collapsed: true, hiddenCount: 1, summary: { classes: 1, changed: 0 } })} />);
+    expect(screen.getByText('1 class')).toBeTruthy();
+    expect(screen.queryByText(/changed/)).toBeNull();
+  });
+
   it('renders blocks dashed with an expand affordance that opens them', () => {
     const onOpen = vi.fn();
     render(<NodeCard data={data({ isBlock: true, nodeKind: 'block', onOpen })} />);

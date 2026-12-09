@@ -1,10 +1,10 @@
 export interface Crumb { id: string; name: string }
 
-/** `System › Domain › Payment integration`; `onNavigate(null)` goes back to the system view. */
-export function Breadcrumb({ chain, onNavigate }: { chain: Crumb[]; onNavigate: (scope: string | null) => void }) {
+/** `All › Domain › Payment integration`; `onNavigate(null)` clears the focus. */
+export function Breadcrumb({ chain, onNavigate }: { chain: Crumb[]; onNavigate: (id: string | null) => void }) {
   return (
     <nav className="breadcrumb" aria-label="Breadcrumb">
-      <button type="button" onClick={() => onNavigate(null)}>System</button>
+      <button type="button" onClick={() => onNavigate(null)}>All</button>
       {chain.map((c, i) => (
         <span key={c.id}>
           {' › '}

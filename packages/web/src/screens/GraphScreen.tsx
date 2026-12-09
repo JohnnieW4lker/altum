@@ -17,7 +17,7 @@ import { EdgeKindPicker } from './graph/EdgeKindPicker';
 import { deletePlan } from './graph/edit';
 import { useDocEditor } from './graph/useDocEditor';
 import { SidePanel } from './graph/SidePanel';
-import { scopeChain, type ViewName } from './graph/flow';
+import { scopeChain } from './graph/flow';
 import { Header, type PromptChat } from './graph/Header';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -146,8 +146,7 @@ function ErrorState({ text }: { text: string }) {
 function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const { data, error, reload } = useGraphDoc(gid);
   const online = useOnline();
-  const [view, setView] = useState<ViewName>('system');
-  const [scope, setScope] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [busy, setBusy] = useState(false);
   const chatKey = data === null ? '' : data.graph.chatIds.join(',');
@@ -158,18 +157,11 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     return () => { live = false; };
   }, [projectId, chatKey]);
 
-  const open = useCallback((id: string) => { setView('class'); setScope(id); }, []);
-  const navigate = useCallback((s: string | null) => {
-    setView(s === null ? 'system' : 'class');
-    setScope(s);
-  }, []);
-
-  const chain = useMemo(
-    () => (data !== null && view === 'class' && scope !== null ? scopeChain(data.graph, data.map, scope) : []),
-    [data, view, scope],
-  );
-
-  const defaultParent = view === 'class' ? scope : null;
+  // A focus whose box no longer exists (deleted, or absent from a past revision) is treated as no focus.
+  const focusId = data !== null && focus !== null && scopeChain(data.graph, data.map, focus).length > 0 ? focus : null;
+  const defaultParent = data !== null && focusId !== null
+    && (focusId.startsWith('arch:') || (Object.hasOwn(data.graph.nodes, focusId) && data.graph.nodes[focusId].kind === 'block'))
+    ? focusId : null;
   const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent });
   const {
     toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
@@ -177,6 +169,10 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     submitAdd, submitEdge, submitDelete,
   } = ed;
   const shownGraph = ed.shownDoc;
+  const chain = useMemo(
+    () => (data !== null && focusId !== null ? scopeChain(shownGraph ?? data.graph, data.map, focusId) : []),
+    [data, shownGraph, focusId],
+  );
   const promptChats = useMemo<PromptChat[]>(() => {
     const ids = data === null ? [] : data.graph.chatIds;
     return ids
@@ -215,11 +211,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
       <div className="graph-toolbar">
         <Link to="/" className="back-link">Chats</Link>
         {!viewing && <button type="button" onClick={() => setAdding({ parentId: defaultParent })}>Add node</button>}
-        <div role="tablist" aria-label="View">
-          <button type="button" role="tab" aria-selected={view === 'system'} onClick={() => navigate(null)}>System</button>
-          <button type="button" role="tab" aria-selected={view === 'class'} onClick={() => { setView('class'); setScope(null); }}>Class</button>
-        </div>
-        {view === 'class' && scope !== null && <Breadcrumb chain={chain} onNavigate={navigate} />}
+        {focusId !== null && <Breadcrumb chain={chain} onNavigate={setFocus} />}
       </div>
       <div className="graph-body">
         {Object.keys(shown.nodes).length === 0 ? (
@@ -229,8 +221,8 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           </div>
         ) : (
           <Canvas
-            graph={shown} map={map} violations={viewing ? [] : violations} view={view} scope={scope}
-            onOpen={open} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights })}
+            graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId}
+            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights })}
           />
         )}
         {drawer === 'changes' && (

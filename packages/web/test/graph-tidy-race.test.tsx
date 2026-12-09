@@ -37,7 +37,7 @@ const bundle = (rev = 5): GraphBundle => {
     [
       { id: 'Order', kind: 'class', name: 'Order', parentId: 'arch:orders' },
       { id: 'PlaceOrder', kind: 'class', name: 'PlaceOrder', parentId: 'arch:app' },
-      { id: 'payments', kind: 'block', name: 'Payment integration' },
+      { id: 'payments', kind: 'block', name: 'Payment integration', parentId: 'arch:app' },
       { id: 'PaymentGateway', kind: 'interface', name: 'PaymentGateway', parentId: 'payments', status: 'done' },
       { id: 'StripeGateway', kind: 'class', name: 'StripeGateway', parentId: 'payments' },
     ],
@@ -93,14 +93,14 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('Tidy race', () => {
-  it('a Tidy that resolves after a scope change does not blank the canvas', async () => {
+  it('a Tidy that resolves after opening a box does not blank the canvas', async () => {
     renderScreen();
     await screen.findByText('Payment integration');
     let release!: () => void;
     h.gate = () => new Promise<void>((r) => { release = r; });
     await userEvent.click(screen.getByRole('button', { name: 'Tidy' }));
     h.gate = () => Promise.resolve();
-    await userEvent.click(screen.getByRole('tab', { name: 'Class' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Expand Payment integration' }));
     expect(await screen.findByText('StripeGateway')).toBeTruthy();
     await act(async () => { release(); });
     await new Promise((r) => setTimeout(r, 50));
@@ -109,6 +109,7 @@ describe('Tidy race', () => {
     // the canvas must still follow data changes (a stale auto-layout sig would freeze it on the old frame)
     const b = bundle(6);
     b.graph.nodes.StripeGateway.name = 'AdyenGateway';
+    b.graph.layout = { canvas: { payments: { x: 0, y: 0 } } }; // what the server now has saved after the open
     h.graph.mockResolvedValue(b);
     await act(async () => { h.handlers.forEach((fn) => fn({ type: 'doc.changed', projectId: 'p1', docType: 'graph', docId: 'g1', revision: 6, actor: 'user' })); });
     expect(await screen.findByText('AdyenGateway')).toBeTruthy();

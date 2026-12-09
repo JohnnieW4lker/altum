@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
-import { collapseModel, edgeLabel, scopeChain, toFlowEdge, viewKey } from '../src/screens/graph/flow';
+import { collapseModel, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge, viewKey } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -22,6 +22,21 @@ describe('edge mapping', () => {
     const r = toFlowEdge(e({ id: 'y', from: 'a', to: 'b', status: 'removed' }));
     expect(r.className).toContain('edge-removed');
     expect(r.labelStyle).toMatchObject({ textDecoration: 'line-through' });
+  });
+});
+
+describe('edgeMarkClasses', () => {
+  const agg = e({ id: 'agg:a->b', from: 'a', to: 'b', memberIds: ['e1', 'e2', 'e3'] });
+  it('highlights a merged arrow when any member is highlighted', () => {
+    expect(edgeMarkClasses(agg, undefined, new Set(['e2']))).toBe('edge-highlighted');
+    expect(edgeMarkClasses(agg, undefined, new Set(['zzz']))).toBe('');
+  });
+  it('uses the strongest member diff mark: removed > added > changed', () => {
+    expect(edgeMarkClasses(agg, new Map([['e1', 'changed'], ['e2', 'added']]), undefined)).toBe('edge-diff-added');
+    expect(edgeMarkClasses(agg, new Map([['e1', 'added'], ['e3', 'removed'], ['e2', 'changed']]), undefined)).toBe('edge-diff-removed');
+  });
+  it('a plain edge uses its own id', () => {
+    expect(edgeMarkClasses(e({ id: 'e1', from: 'a', to: 'b' }), new Map([['e1', 'changed']]), new Set(['e1']))).toBe('edge-diff-changed edge-highlighted');
   });
 });
 

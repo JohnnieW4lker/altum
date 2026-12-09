@@ -158,7 +158,7 @@ function MapScreenBody({ pid, data, error, reload }: { pid: string; data: MapBun
             : <Empty message="No architecture map yet." prompt={mapPrompt()} />
         ) : (
           <Canvas
-            graph={shown} map={shown} violations={[]} view="system" scope={null} touchedBy={touched}
+            graph={shown} map={shown} violations={[]} focus={null} touchedBy={touched}
             onOpen={() => {}} onError={onError}
             {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights })}
           />
