@@ -33,8 +33,9 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
         {data.progress !== null && data.progress.total > 0 && (
           <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>
         )}
-        {data.isBlock && !data.frame && !data.collapsed && (
-          <button type="button" className="node-card-expand nodrag nopan" aria-label={`Open ${data.name}`} onClick={data.onOpen}>⤢</button>
+        {data.isBlock && !data.frame && !data.collapsed && data.onOpen !== undefined && (
+          // A block drawn as a plain card that is not closed has no children: there is nothing to open, only focus.
+          <button type="button" className="node-card-expand nodrag nopan" aria-label={`Focus ${data.name}`} title="Focus" onClick={data.onOpen}>⤢</button>
         )}
         {data.onAddChild !== undefined && (
           <button

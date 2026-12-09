@@ -46,17 +46,20 @@ describe('NodeCard', () => {
     expect(screen.queryByText(/changed/)).toBeNull();
   });
 
-  it('renders blocks dashed with an expand affordance that opens them', () => {
+  it('renders a childless block dashed with a Focus button (it has nothing to open)', () => {
     const onOpen = vi.fn();
     render(<NodeCard data={data({ isBlock: true, nodeKind: 'block', onOpen })} />);
     expect(card().classList.contains('block')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Open OrderService' }));
+    expect(screen.queryByRole('button', { name: /^Open / })).toBeNull();
+    const focus = screen.getByRole('button', { name: 'Focus OrderService' });
+    expect(focus.getAttribute('title')).toBe('Focus');
+    fireEvent.click(focus);
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
-  it('blocks with add-child render distinct Open and Add child buttons', () => {
+  it('blocks with add-child render distinct Focus and Add child buttons', () => {
     render(<NodeCard data={data({ isBlock: true, nodeKind: 'block', onOpen: vi.fn(), onAddChild: vi.fn() })} />);
-    const open = screen.getByRole('button', { name: 'Open OrderService' });
+    const open = screen.getByRole('button', { name: 'Focus OrderService' });
     const add = screen.getByRole('button', { name: 'Add child to OrderService' });
     expect(open.textContent).not.toBe(add.textContent);
   });

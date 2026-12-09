@@ -40,6 +40,11 @@ export function edgeMarkClasses(
   return [best !== undefined ? `edge-diff-${best}` : '', ids.some((i) => highlighted?.has(i)) ? 'edge-highlighted' : ''].filter(Boolean).join(' ');
 }
 
+/** Focus dimming for an arrow: dimmed when both of its (visible) ends are outside the focused box. */
+export function edgeFocusClass(e: CanvasEdge, outside: ReadonlySet<string>): string {
+  return outside.has(e.from) && outside.has(e.to) ? 'dimmed-out' : '';
+}
+
 export interface VisibleModel {
   nodes: CanvasNode[];
   edges: CanvasEdge[];

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
-import { collapseModel, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
+import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -37,6 +37,16 @@ describe('edgeMarkClasses', () => {
   });
   it('a plain edge uses its own id', () => {
     expect(edgeMarkClasses(e({ id: 'e1', from: 'a', to: 'b' }), new Map([['e1', 'changed']]), new Set(['e1']))).toBe('edge-diff-changed edge-highlighted');
+  });
+});
+
+describe('edgeFocusClass', () => {
+  it('dims an edge only when both ends are outside the focus', () => {
+    const out = new Set(['a', 'b']);
+    expect(edgeFocusClass(e({ id: 'x', from: 'a', to: 'b' }), out)).toBe('dimmed-out');
+    expect(edgeFocusClass(e({ id: 'x', from: 'a', to: 'in' }), out)).toBe('');
+    expect(edgeFocusClass(e({ id: 'x', from: 'in', to: 'in2' }), out)).toBe('');
+    expect(edgeFocusClass(e({ id: 'x', from: 'a', to: 'b' }), new Set())).toBe('');
   });
 });
 
