@@ -142,6 +142,15 @@ html, body, #root { height: 100%; margin: 0; }
 .react-flow__edge.edge-step.edge-diff-added .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-changed .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-removed .react-flow__edge-path { stroke-width: 3.5; }
+/* Helper lines: dotted and light enough to see on the dark canvas. After the highlight/diff rules so a change mark
+   never paints them like a step; the focus rules below bring them forward. */
+.react-flow__edge.edge-helper .react-flow__edge-path { stroke: #b4bac2; stroke-width: 1.5; stroke-dasharray: 3 4; filter: none; }
+/* React Flow's own focus rule (its stylesheet loads later) must not dim a clicked helper line. */
+.react-flow__edge.edge-helper.selectable:focus .react-flow__edge-path, .react-flow__edge.edge-helper.selectable:focus-visible .react-flow__edge-path { stroke: #b4bac2; }
+/* Helper-line focus (a class is selected): its dotted lines turn solid, bright and thick; the others fade. */
+.react-flow__edge.edge-helper.edge-helper-focus .react-flow__edge-path { stroke: #f1f3f5; stroke-width: 2.5; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(241, 243, 245, 0.6)); }
+.react-flow__edge.edge-helper.edge-helper-focus.selectable:focus .react-flow__edge-path { stroke: #f1f3f5; stroke-width: 2.5; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(241, 243, 245, 0.6)); }
+.react-flow__edge.edge-helper.edge-helper-faded { opacity: 0.25; }
 
 /* architecture screen (Task 9) */
 .node-card-touched { font-size: 11px; opacity: 0.75; }

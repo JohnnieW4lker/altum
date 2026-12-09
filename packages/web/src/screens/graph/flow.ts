@@ -28,13 +28,13 @@ export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: nu
     step ? 'edge-step' : '', helper ? 'edge-helper' : '', e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass,
   ].filter(Boolean).join(' ');
   const color = step && e.color !== undefined ? e.color : undefined;
-  // Step width is in CSS (`.edge-step`) so highlight and diff rules can widen it. A removed helper keeps its look, faded.
-  const helperStyle = { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4' };
+  // Step width and the helper look are in CSS (`.edge-step`, `.edge-helper`) so highlight, diff and focus rules can
+  // override them. A removed helper keeps its look, faded (inline: diff rules must not recolour it).
   const style = e.violating
     ? { stroke: '#e5484d', strokeDasharray: '6 4' }
     : removed
-      ? (helper ? { ...helperStyle, opacity: 0.5 } : { strokeDasharray: '2 3', opacity: 0.5 })
-      : helper ? helperStyle : undefined;
+      ? (helper ? { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4', opacity: 0.5 } : { strokeDasharray: '2 3', opacity: 0.5 })
+      : undefined;
   const withVar: CSSProperties | undefined = step && color !== undefined ? { ...(style ?? {}), ['--flow-color' as string]: color } : style;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
@@ -67,6 +67,15 @@ export function edgeMarkClasses(
     if (m !== undefined && (best === undefined || MARK_RANK[m] > MARK_RANK[best])) best = m;
   }
   return [best !== undefined ? `edge-diff-${best}` : '', ids.some((i) => highlighted?.has(i)) ? 'edge-highlighted' : ''].filter(Boolean).join(' ');
+}
+
+/**
+ * Helper-line focus: with a class (or closed box) selected, the dotted lines touching it are brought forward and the
+ * other dotted lines fade. Not a helper line, or nothing selected: no class.
+ */
+export function helperFocusClass(e: CanvasEdge, selected: string | null): string {
+  if (e.variant !== 'helper' || selected === null) return '';
+  return e.from === selected || e.to === selected ? 'edge-helper-focus' : 'edge-helper-faded';
 }
 
 /** Focus dimming for an arrow: dimmed when both of its (visible) ends are outside the focused box. */

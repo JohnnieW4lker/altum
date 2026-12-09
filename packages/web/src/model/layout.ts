@@ -26,7 +26,7 @@ export function saveSpacing(s: Spacing): void {
   try { localStorage.setItem(SPACING_KEY, s); } catch { /* storage unavailable: choice lasts this page only */ }
 }
 
-const PARENT_PADDING = 20;
+export const PARENT_PADDING = 20;
 /** Top inset inside a frame, reserved for its header row (kind icon, name, description, progress). */
 export const FRAME_HEADER_PAD = 56;
 const FRAME_PADDING = `[top=${FRAME_HEADER_PAD},left=16,bottom=16,right=16]`;

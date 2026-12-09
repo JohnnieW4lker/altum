@@ -6,7 +6,8 @@ import {
 import '@xyflow/react/dist/style.css';
 import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
-import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasNode } from '../../model/canvas';
+import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasEdge, type CanvasNode } from '../../model/canvas';
+import { flowLayout } from '../../model/flowLayout';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
@@ -14,7 +15,7 @@ import { reparentTarget } from './edit';
 import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, layoutGeometry, obstacleIndex } from './routing';
-import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
+import { collapseModel, edgeFocusClass, edgeMarkClasses, helperFocusClass, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
 const HELPER = { width: 170, height: 61 }; // ~0.85 of LEAF: flow-mode helper classes
@@ -167,23 +168,31 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const [spacing, setSpacing] = useState<Spacing>(loadSpacing);
   const gap = SPACING[spacing];
   const sig = useMemo(
-    () => JSON.stringify([key, gap, vis.nodes.map((n) => [n.id, n.parentId, n.kind, n.data.role]), vis.edges.map((e) => [e.from, e.to, e.variant])]),
-    [key, gap, vis],
+    () => JSON.stringify([key, gap, model.mode, vis.nodes.map((n) => [n.id, n.parentId, n.kind, n.data.role]), vis.edges.map((e) => [e.from, e.to, e.variant])]),
+    [key, gap, model.mode, vis],
   );
   const visRef = useRef(vis);
   visRef.current = vis;
   const sigRef = useRef(sig);
   sigRef.current = sig;
   const [auto, setAuto] = useState<{ sig: string; boxes: Record<string, Box> } | null>(null);
+  // Flow mode lays the boxes out as swimlanes in step order; relations mode keeps ELK.
+  const modeRef = useRef(model.mode);
+  modeRef.current = model.mode;
+  const layOut = useCallback(
+    (nodes: CanvasNode[], edges: CanvasEdge[]): Promise<Record<string, Box>> =>
+      (modeRef.current === 'flows' ? Promise.resolve().then(() => flowLayout(nodes, edges, sizeOf, gap)) : autoLayout(nodes, edges, sizeOf, gap)),
+    [gap],
+  );
   useEffect(() => {
     let live = true;
     const { nodes, edges } = visRef.current;
-    autoLayout(nodes, edges, sizeOf, gap).then(
+    layOut(nodes, edges).then(
       (boxes) => { if (live) setAuto({ sig, boxes }); },
       (e: unknown) => { if (live) onError?.(e instanceof Error ? e.message : String(e)); },
     );
     return () => { live = false; };
-  }, [sig, gap, onError]);
+  }, [sig, layOut, onError]);
 
   const merged = useMemo(
     () => (auto !== null && auto.sig === sig ? mergeLayout(auto.boxes, saved, vis.nodes, gap) : null),
@@ -296,7 +305,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const tidy = useCallback(async () => {
     try {
       const { nodes, edges } = visRef.current;
-      const boxes = await autoLayout(nodes, edges, sizeOf, gap);
+      const boxes = await layOut(nodes, edges);
       const positions: Positions = {};
       for (const id of Object.keys(boxes)) {
         positions[id] = { x: boxes[id].x, y: boxes[id].y, ...(collapsedRef.current.has(id) ? { collapsed: true } : {}) };
@@ -306,7 +315,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     } catch (e) {
       onError?.(e instanceof Error ? e.message : String(e));
     }
-  }, [persist, sig, gap, onError]);
+  }, [persist, sig, layOut, onError]);
 
   // A focus that is not a visible box (closed away inside another box) dims and fits nothing.
   const focusShown = focus !== null && vis.nodes.some((n) => n.id === focus);
@@ -369,6 +378,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       });
   }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
+  const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
     const offsets = pairOffsets(drawn);
@@ -386,14 +396,25 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const last = useRef<{ key: string; nodes: Node<FlowData>[]; edges: ReturnType<typeof toFlowEdge>[] }>({ key, nodes: [], edges: [] });
   if (builtNodes !== null && builtEdges !== null) last.current = { key, nodes: builtNodes, edges: builtEdges };
   else if (last.current.key !== key) last.current = { key, nodes: [], edges: [] };
-  const { nodes: builtFlowNodes, edges: flowEdges } = last.current;
+  const { nodes: builtFlowNodes, edges: routedEdges } = last.current;
+  // Helper-line focus is a cheap pass over the routed arrows (a click does not re-route). Only a selection that is the
+  // end of a drawn helper line focuses (an open box or a class with no helpers fades nothing).
+  const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
+  const flowEdges = useMemo(() => {
+    if (helperFocus === null) return routedEdges;
+    const byId = new Map(vis.edges.map((e) => [e.id, e]));
+    return routedEdges.map((r) => {
+      const e = byId.get(r.id);
+      const cls = e === undefined ? '' : helperFocusClass(e, helperFocus);
+      return cls === '' ? r : { ...r, className: [r.className, cls].filter(Boolean).join(' ') };
+    });
+  }, [routedEdges, vis.edges, helperFocus]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
   // Controlled React Flow: live drag positions are kept here until the persisted layout (or a reload) replaces them.
   const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
   useEffect(() => { setDragPos({}); }, [builtFlowNodes]);
-  const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
   const flowNodes = useMemo<Node<FlowData>[]>(
     () => builtFlowNodes.map((n) => ({
       ...n,

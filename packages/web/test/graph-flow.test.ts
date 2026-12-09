@@ -5,7 +5,7 @@ import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
 import { ancestorSets, assignLanes, blocksStraight, detourRoute, obstacleIndex, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, labelFraction, pairIndexes, pairOffsets, pointOnCubic } from '../src/screens/graph/floating';
-import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
+import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, helperFocusClass, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -216,11 +216,35 @@ describe('toFlowEdge flow styling', () => {
     expect(f.markerEnd).toMatchObject({ color: '#e5484d' });
     expect(f.className).toContain('edge-step');
   });
-  it('a helper line is dotted, thin, grey and has no arrow', () => {
+  it('a helper line is dotted, thin, grey and has no arrow (style in CSS, so focus rules can override it)', () => {
     const f = toFlowEdge(e({ id: 'h', from: 'a', to: 'b', variant: 'helper', kinds: [] }));
-    expect(f.style).toMatchObject({ strokeWidth: 1, strokeDasharray: '2 4' });
+    expect(f.style).toBeUndefined();
     expect(f.markerEnd).toBeUndefined();
     expect(f.className).toContain('edge-helper');
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const rule = /\.edge-helper \.react-flow__edge-path\s*\{([^}]*)\}/.exec(css);
+    expect(rule?.[1]).toMatch(/stroke-dasharray/);
+    expect(rule?.[1]).toMatch(/stroke:\s*#[0-9a-f]{6}/);
+    // after the highlight/diff rules, so a change mark never paints a helper line like a step
+    expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-highlighted .react-flow__edge-path'));
+    expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-diff-removed .react-flow__edge-path'));
+  });
+  it('clicking a class brings its dotted lines forward and fades the other dotted lines', () => {
+    const h1 = e({ id: 'helper:repo->svc', from: 'repo', to: 'svc', variant: 'helper', kinds: [] });
+    const h2 = e({ id: 'helper:log->other', from: 'log', to: 'other', variant: 'helper', kinds: [] });
+    const s = e({ id: 's', from: 'svc', to: 'x', variant: 'step' });
+    expect(helperFocusClass(h1, null)).toBe('');
+    expect(helperFocusClass(h1, 'svc')).toBe('edge-helper-focus');
+    expect(helperFocusClass(h1, 'repo')).toBe('edge-helper-focus');
+    expect(helperFocusClass(h2, 'svc')).toBe('edge-helper-faded');
+    expect(helperFocusClass(s, 'svc')).toBe('');
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const focus = /\.edge-helper\.edge-helper-focus \.react-flow__edge-path\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(focus).toMatch(/stroke-dasharray:\s*none/);
+    expect(Number(/stroke-width:\s*([\d.]+)/.exec(focus)?.[1])).toBeGreaterThanOrEqual(2.5);
+    expect(css).toMatch(/\.edge-helper\.edge-helper-faded\s*\{[^}]*opacity:\s*0\.\d/);
+    // the focus rules come after the diff/highlight rules, so they win on equal specificity
+    expect(css.indexOf('.edge-helper.edge-helper-focus')).toBeGreaterThan(css.indexOf('.edge-diff-removed .react-flow__edge-path'));
   });
   it('no step arrow (plain, removed, violating) carries an inline stroke width', () => {
     for (const x of [{}, { status: 'removed' as const }, { violating: true }]) {
