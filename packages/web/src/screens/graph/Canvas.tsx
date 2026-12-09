@@ -206,6 +206,22 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     return positions;
   }, [merged, saved, collapsed]);
 
+  // Ruling Q: when the live canvas flips relations → flows (an agent's first step arrives), every drawn box is pinned
+  // where it is before the flow layout applies, so nothing jumps while the user reads (Tidy re-lays it out).
+  const lastDrawn = useRef<Positions | null>(null);
+  const modeSeen = useRef({ mode: model.mode, live: !readOnly && !isMap, graphId: graph.id });
+  useEffect(() => {
+    const prev = modeSeen.current;
+    const live = !readOnly && !isMap;
+    modeSeen.current = { mode: model.mode, live, graphId: graph.id };
+    if (!live || !prev.live || prev.graphId !== graph.id || prev.mode !== 'relations' || model.mode !== 'flows') return;
+    const positions = lastDrawn.current;
+    if (positions !== null && Object.keys(positions).length > 0) void persist(positions, positions);
+  }, [model.mode, readOnly, isMap, graph.id, persist]);
+  // Declared after the flip effect: on the flip render the new layout is not computed yet (merged is null), so this
+  // still holds the relations-era frame.
+  useEffect(() => { if (merged !== null) lastDrawn.current = pinDrawn(); }, [merged, pinDrawn]);
+
   const toggleCollapse = useCallback((id: string) => {
     if (readOnly) {
       setPastToggles((t) => ({ ...t, [id]: !collapsed.has(id) }));
