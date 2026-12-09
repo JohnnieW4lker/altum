@@ -71,6 +71,11 @@ describe('mcp', () => {
     const text = (p.messages[0].content as { text: string }).text;
     expect(text).toContain("1. Call graph_changes since your last revision and graph_get; list the user's edits back to them before coding.");
     expect(text).toContain('c_x');
+    const fork = 'Give each step an id so later steps in the same batch can name it in after. A fork is several steps with the same after, each with its own when.';
+    const apply = (await client.listTools()).tools.find((t) => t.name === 'graph_apply')!;
+    expect(apply.description).toContain(fork);
+    const d = await client.getPrompt({ name: 'altum_design', arguments: { chatId: 'c_x' } });
+    expect((d.messages[0].content as { text: string }).text).toContain(fork);
   });
 
   it('full flow: chat_start hint, map, graph, rule violation in write result', async () => {

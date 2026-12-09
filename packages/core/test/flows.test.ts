@@ -170,7 +170,8 @@ describe('outline Flows section', () => {
   it('lists steps with names, when and label', () => {
     const doc = g(step('s1', { label: 'place' }), step('s2', { after: 's1', when: 'paid', label: 'charge card' }), step('s3', { after: 's1', from: 'b', to: 'c' }));
     const out = renderOutline({ graph: doc });
-    expect(out).toContain('Flows:\n  checkout\n    1 Order → StripeGateway: place\n    2a [paid] Order → StripeGateway: charge card\n    2b StripeGateway → Mailer');
+    // each line ends with the step id so an agent can name it in a later step's after
+    expect(out).toContain('Flows:\n  checkout\n    1 Order → StripeGateway: place (s1)\n    2a [paid] Order → StripeGateway: charge card (s2)\n    2b StripeGateway → Mailer (s3)');
   });
   it('uses map node names for arch: endpoints when the map is given, else raw id', () => {
     const map = mkMap([{ id: 'infra', kind: 'layer', name: 'Infrastructure' }]);

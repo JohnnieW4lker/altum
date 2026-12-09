@@ -274,6 +274,8 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     + 'Edge kinds: depends-on, calls, implements, extends, creates, publishes, subscribes, reads, writes, flow. '
     + 'A flow is the ordered path a change implements: add kind "flow" edges between its main classes with flow (flow name), '
     + "label (the step's action), after (id of the previous step; omit for the first) and when (condition, on forks). "
+    + 'Give each step an id so later steps in the same batch can name it in after. '
+    + 'A fork is several steps with the same after, each with its own when. '
     + 'Steps are numbered automatically. Statuses: '
     + 'proposed, approved, in-progress, done, missing, removed, existing. Place nodes into the architecture map with '
     + 'parentId "arch:<mapNodeId>" or nest them under a graph node id. Returns the new revision, warnings and rule violations.',
