@@ -62,11 +62,15 @@ test('agent edits appear live, a UI edit reaches graph_changes', async ({ page }
     await call(client, 'graph_apply', {
       chatId, baseRevision: 3,
       ops: [
+        { op: 'addNode', node: { id: 'invoice', kind: 'class', name: 'Invoice', parentId: 'arch:domain' } },
         { op: 'addEdge', edge: { id: 'step1', kind: 'flow', from: 'order', to: 'line', flow: 'Place order', label: 'add line' } },
-        { op: 'addEdge', edge: { id: 'step2', kind: 'flow', from: 'line', to: 'order', flow: 'Place order', label: 'confirm', after: 'step1' } },
+        { op: 'addEdge', edge: { id: 'step2', kind: 'flow', from: 'line', to: 'invoice', flow: 'Place order', label: 'confirm', after: 'step1' } },
       ],
     });
-    await expect(page.locator('.react-flow__node [aria-label^="step"]').first()).toBeVisible();
+    // order starts step 1 only, line ends step 1 and starts step 2, invoice ends step 2.
+    await expect(classNode('OrderEntity').locator('[aria-label="step 1"]')).toBeVisible();
+    await expect(classNode('OrderLine').locator('[aria-label="steps 1, 2"]')).toBeVisible();
+    await expect(classNode('Invoice').locator('[aria-label="step 2"]')).toBeVisible();
     await expect(page.getByRole('combobox', { name: 'Flow' }).locator('option', { hasText: 'Place order' })).toHaveCount(1);
   } finally {
     await client.close();
