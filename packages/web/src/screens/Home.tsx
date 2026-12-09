@@ -45,13 +45,24 @@ export function Home() {
   const [branch, setBranch] = useState('');
   const [query, setQuery] = useState('');
 
+  const latest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
   const load = useCallback(async () => {
+    const id = ++latest.current;
+    const current = () => mounted.current && latest.current === id;
     try {
       const [p, c] = await Promise.all([api.projects(), api.chats()]);
+      if (!current()) return;
       setProjects(p);
       setChats(c);
       setError(null);
     } catch (e) {
+      if (!current()) return;
       setError(e instanceof Error ? e.message : String(e));
     }
   }, []);

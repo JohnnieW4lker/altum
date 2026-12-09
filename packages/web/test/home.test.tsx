@@ -144,4 +144,22 @@ describe('Home', () => {
     await userEvent.click(within(col).getByRole('button', { name: 'shop' }));
     expect(screen.queryByText('Elsewhere')).toBeNull();
   });
+
+  it('ignores a stale slow response that resolves after a newer one', async () => {
+    let resolveFirst!: (v: Chat[]) => void;
+    h.chats
+      .mockReset()
+      .mockImplementationOnce(() => new Promise<Chat[]>((r) => { resolveFirst = r; }))
+      .mockResolvedValue([chat({ id: 'new', title: 'Fresh chat' })]);
+    renderHome();
+    await waitFor(() => expect(h.chats).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
+    emit({ type: 'chat.changed', projectId: 'p1', chatId: 'c1' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    vi.useRealTimers();
+    expect(await screen.findByText('Fresh chat')).toBeTruthy();
+    await act(async () => { resolveFirst([chat({ id: 'old', title: 'Stale chat' })]); });
+    expect(screen.queryByText('Stale chat')).toBeNull();
+    expect(screen.getByText('Fresh chat')).toBeTruthy();
+  });
 });
