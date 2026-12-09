@@ -20,7 +20,7 @@ export function edgeLabel(e: CanvasEdge): string {
  * `offset`: lateral shift (px) separating arrows between the same two boxes (see `pairOffsets`). A step's colour is
  * carried in `--flow-color` (stroke is set in CSS) so highlight, diff and removed rules can override it.
  */
-export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: number): Edge {
+export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: number, slot = 0): Edge {
   const removed = e.status === 'removed';
   const step = e.variant === 'step';
   const helper = e.variant === 'helper';
@@ -37,7 +37,7 @@ export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: nu
   const withVar: CSSProperties | undefined = step && color !== undefined ? { ...(style ?? {}), ['--flow-color' as string]: color } : style;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
-    ...(step || helper ? { type: 'floating', data: { offset, ...(lane !== undefined ? { lane } : {}) } } : {}),
+    ...(step || helper ? { type: 'floating', data: { offset, slot, ...(lane !== undefined ? { lane } : {}) } } : {}),
     ...(classes !== '' ? { className: classes } : {}),
     ...(helper ? {} : { markerEnd: { type: MarkerType.ArrowClosed, ...(color !== undefined && !e.violating ? { color } : {}) } }),
     ...(withVar !== undefined ? { style: withVar } : {}),

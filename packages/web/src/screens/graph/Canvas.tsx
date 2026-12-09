@@ -12,7 +12,7 @@ import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
 import { FloatingEdge } from './FloatingEdge';
-import { pairOffsets } from './floating';
+import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, layoutGeometry } from './routing';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
@@ -347,11 +347,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
     const offsets = pairOffsets(drawn);
+    const slots = pairIndexes(drawn);
     const { rects, parentOf } = layoutGeometry(vis.nodes, merged, sizeOf);
     const lanes = assignLanes(drawn, rects, parentOf);
     return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
-    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id));
+    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0);
     });
   })()), [merged, vis.edges, diffMarks, highlightedIds, outside]);
 

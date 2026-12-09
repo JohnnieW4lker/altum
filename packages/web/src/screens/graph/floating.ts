@@ -31,3 +31,28 @@ export function pairOffsets(edges: readonly { id: string; from: string; to: stri
   }
   return out;
 }
+
+const FRACTIONS = [0.5, 0.3, 0.7, 0.2, 0.8, 0.4, 0.6];
+/** Where along its path an arrow's label sits, by slot (lane or pair index): 0.5, 0.3, 0.7, 0.2, 0.8 … so neighbours' labels stagger. */
+export const labelFraction = (slot: number): number => FRACTIONS[((Math.trunc(slot) % FRACTIONS.length) + FRACTIONS.length) % FRACTIONS.length];
+
+/** Index of each arrow within its box pair (either direction), id order: the slot used for label staggering. */
+export function pairIndexes(edges: readonly { id: string; from: string; to: string }[]): Map<string, number> {
+  const groups = new Map<string, string[]>();
+  for (const e of edges) {
+    const key = e.from < e.to ? `${e.from}\u0000${e.to}` : `${e.to}\u0000${e.from}`;
+    const list = groups.get(key);
+    if (list === undefined) groups.set(key, [e.id]); else list.push(e.id);
+  }
+  const out = new Map<string, number>();
+  for (const ids of groups.values()) ids.sort().forEach((id, i) => out.set(id, i));
+  return out;
+}
+
+export interface Point { x: number; y: number }
+/** Point at parameter t of a cubic Bézier. */
+export function pointOnCubic(p0: Point, c1: Point, c2: Point, p3: Point, t: number): Point {
+  const u = 1 - t;
+  const f = (a: number, b: number, c: number, d: number) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * d;
+  return { x: f(p0.x, c1.x, c2.x, p3.x), y: f(p0.y, c1.y, c2.y, p3.y) };
+}

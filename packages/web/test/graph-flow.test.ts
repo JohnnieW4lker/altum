@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
 import { assignLanes, detourRoute, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
-import { facingSides, pairOffsets } from '../src/screens/graph/floating';
+import { facingSides, labelFraction, pairIndexes, pairOffsets, pointOnCubic } from '../src/screens/graph/floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
@@ -336,6 +336,22 @@ describe('demo shape: stacked layers', () => {
   it('lanes are assigned to both detouring arrows', () => {
     const lanes = assignLanes([{ id: 'refund', from: 'PlaceOrder', to: 'Stripe' }, { id: '3b', from: 'Stripe', to: 'PlaceOrder' }], rects, parentOf);
     expect([...lanes.entries()].sort()).toEqual([['3b', 0], ['refund', 1]]);
+  });
+});
+
+describe('label staggering', () => {
+  it('fractions stagger 0.5, 0.3, 0.7, 0.2, 0.8 and wrap', () => {
+    expect([0, 1, 2, 3, 4].map(labelFraction)).toEqual([0.5, 0.3, 0.7, 0.2, 0.8]);
+    expect(labelFraction(7)).toBe(0.5);
+  });
+  it('pair indexes follow id order within a pair, either direction', () => {
+    const idx = pairIndexes([{ id: 'b', from: 'y', to: 'x' }, { id: 'a', from: 'x', to: 'y' }, { id: 'c', from: 'x', to: 'z' }]);
+    expect([idx.get('a'), idx.get('b'), idx.get('c')]).toEqual([0, 1, 0]);
+  });
+  it('points on a cubic', () => {
+    const p = { x: 0, y: 0 }, q = { x: 0, y: 100 };
+    expect(pointOnCubic(p, { x: 0, y: 50 }, { x: 0, y: 50 }, q, 0.5)).toEqual({ x: 0, y: 50 });
+    expect(pointOnCubic(p, p, q, q, 0)).toEqual(p);
   });
 });
 
