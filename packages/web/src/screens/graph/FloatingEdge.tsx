@@ -1,5 +1,6 @@
-import { BaseEdge, Position, getBezierPath, useInternalNode, type EdgeProps, type InternalNode } from '@xyflow/react';
+import { BaseEdge, Position, getBezierPath, useInternalNode, useNodes, useReactFlow, type EdgeProps, type InternalNode } from '@xyflow/react';
 import { facingSides, type Rect, type Side } from './floating';
+import { detourRoute, obstaclesFor, roundedPath } from './routing';
 
 const POS: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
 
@@ -20,8 +21,25 @@ function anchor(r: Rect, side: Side, offset: number): { x: number; y: number } {
 export function FloatingEdge({ id, source, target, markerEnd, style, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, data }: EdgeProps) {
   const s = useInternalNode(source);
   const t = useInternalNode(target);
+  const nodes = useNodes();
+  const rf = useReactFlow();
   if (s === undefined || t === undefined) return null;
   const a = rectOf(s), b = rectOf(t);
+  const parentOf = new Map(nodes.map((n) => [n.id, n.parentId]));
+  const obstacles = obstaclesFor(parentOf, source, target).flatMap((nid) => {
+    const n = rf.getInternalNode(nid);
+    return n === undefined ? [] : [rectOf(n)];
+  });
+  const lane = typeof data?.lane === 'number' ? data.lane : 0;
+  const route = detourRoute(a, b, obstacles, lane);
+  if (route !== null) {
+    return (
+      <BaseEdge
+        id={id} path={roundedPath(route.points)} labelX={route.label.x} labelY={route.label.y} markerEnd={markerEnd} style={style} label={label}
+        labelStyle={labelStyle} labelShowBg={labelShowBg} labelBgStyle={labelBgStyle} labelBgPadding={labelBgPadding} labelBgBorderRadius={labelBgBorderRadius}
+      />
+    );
+  }
   const sides = facingSides(a, b);
   const offset = typeof data?.offset === 'number' ? data.offset : 0;
   const p = anchor(a, sides.source, offset), q = anchor(b, sides.target, offset);

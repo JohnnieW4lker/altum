@@ -11,7 +11,7 @@ export function facingSides(a: Rect, b: Rect): { source: Side; target: Side } {
   return dy >= 0 ? { source: 'bottom', target: 'top' } : { source: 'top', target: 'bottom' };
 }
 
-export const PAIR_GAP = 28;
+export const PAIR_GAP = 48;
 
 /**
  * Lateral offset (px) per arrow so arrows between the same two boxes (either direction) do not overlap: spread

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
+import { assignLanes, detourRoute, obstaclesFor, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, pairOffsets } from '../src/screens/graph/floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
@@ -239,12 +240,69 @@ describe('floating edges', () => {
       { id: 'a', from: 'x', to: 'y' }, { id: 'b', from: 'y', to: 'x' }, { id: 'c', from: 'x', to: 'y' }, { id: 'd', from: 'x', to: 'z' },
     ]);
     expect(off.get('d')).toBe(0);
+    expect(Math.abs(off.get('c')! - off.get('b')!)).toBeGreaterThanOrEqual(48);
     expect(new Set([off.get('a'), off.get('b'), off.get('c')]).size).toBe(3);
     expect((off.get('a')! + off.get('b')! + off.get('c')!)).toBe(0);
   });
   it('is stable under input order', () => {
     const l = [{ id: 'a', from: 'x', to: 'y' }, { id: 'b', from: 'y', to: 'x' }];
     expect(pairOffsets(l)).toEqual(pairOffsets([...l].reverse()));
+  });
+});
+
+describe('obstacle routing', () => {
+  const r = (x: number, y: number, w = 200, h = 72): R => ({ x, y, width: w, height: h });
+  // Stacked: source on top, target below, an obstacle in between (like the Domain layer).
+  const a = r(0, 0), b = r(0, 400), mid = r(-50, 150, 300, 100);
+
+  it('segment-rect intersection (with margin)', () => {
+    expect(segmentHitsRect({ x: 100, y: 72 }, { x: 100, y: 400 }, mid, 0)).toBe(true);
+    expect(segmentHitsRect({ x: 400, y: 0 }, { x: 400, y: 500 }, mid, 0)).toBe(false);
+    expect(segmentHitsRect({ x: 100, y: 0 }, { x: 100, y: 140 }, mid, 0)).toBe(false);
+    expect(segmentHitsRect({ x: 100, y: 0 }, { x: 100, y: 145 }, mid, 8)).toBe(true);
+  });
+
+  it('keeps the straight path when nothing is in the way', () => {
+    expect(detourRoute(a, b, [r(600, 150)], 0)).toBeNull();
+    expect(detourRoute(a, b, [], 0)).toBeNull();
+  });
+
+  it('detours through a right lane 24px beyond the union of obstacle, source and target', () => {
+    const route = detourRoute(a, b, [mid], 0)!;
+    expect(route.side).toBe('right');
+    const laneX = 250 + 24; // union right = mid.x + mid.width
+    expect(route.points).toEqual([{ x: 200, y: 36 }, { x: laneX, y: 36 }, { x: laneX, y: 436 }, { x: 200, y: 436 }]);
+    expect(route.label).toEqual({ x: laneX, y: 236 });
+  });
+
+  it('lane index moves the lane out 18px per lane; the left side is chosen when shorter', () => {
+    expect(detourRoute(a, b, [mid], 2)!.points[1].x).toBe(250 + 24 + 36);
+    const left = detourRoute(r(300, 0), r(300, 400), [r(350, 150, 300, 100)], 1)!;
+    expect(left.side).toBe('left');
+    expect(left.points[1].x).toBe(300 - 24 - 18);
+  });
+
+  it('mirrors for boxes side by side with an obstacle between them', () => {
+    const route = detourRoute(r(0, 0), r(600, 0), [r(250, -20, 100, 112)], 0)!;
+    expect(['top', 'bottom']).toContain(route.side);
+    expect(route.points[0].y === 0 || route.points[0].y === 72).toBe(true);
+    expect(route.points[1].y).toBe(route.side === 'bottom' ? 92 + 24 : -20 - 24);
+  });
+
+  it('obstacles exclude the endpoints, their ancestors and descendants', () => {
+    const parent = new Map<string, string | undefined>([
+      ['layer1', undefined], ['layer2', undefined], ['x', 'layer1'], ['y', 'layer2'], ['kid', 'x'], ['z', 'layer2'], ['mid', undefined],
+    ]);
+    expect(obstaclesFor(parent, 'x', 'y').sort()).toEqual(['mid', 'z']);
+  });
+
+  it('assigns lanes per side in id order, only to detouring edges', () => {
+    const rects = new Map<string, R>([['a', a], ['b', b], ['mid', mid]]);
+    const parent = new Map<string, string | undefined>([['a', undefined], ['b', undefined], ['mid', undefined]]);
+    const lanes = assignLanes([{ id: 'z', from: 'b', to: 'a' }, { id: 'y', from: 'a', to: 'b' }, { id: 'clear', from: 'a', to: 'mid' }], rects, parent);
+    expect(lanes.get('y')).toBe(0);
+    expect(lanes.get('z')).toBe(1);
+    expect(lanes.has('clear')).toBe(false);
   });
 });
 

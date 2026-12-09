@@ -12,7 +12,8 @@ import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
 import { FloatingEdge } from './FloatingEdge';
-import { pairOffsets } from './floating';
+import { pairOffsets, type Rect } from './floating';
+import { assignLanes } from './routing';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
@@ -344,10 +345,26 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
-    const offsets = pairOffsets(vis.edges.filter((x) => x.variant !== undefined));
+    const drawn = vis.edges.filter((x) => x.variant !== undefined);
+    const offsets = pairOffsets(drawn);
+    // Absolute boxes of the laid-out nodes (layout positions are relative to the parent box).
+    const byNode = new Map(vis.nodes.map((n) => [n.id, n]));
+    const rects = new Map<string, Rect>();
+    const absOf = (id: string, depth = 0): { x: number; y: number } => {
+      const b = merged[id], parent = byNode.get(id)?.parentId;
+      if (parent === undefined || !byNode.has(parent) || !Object.hasOwn(merged, parent) || depth > 50) return { x: b.x, y: b.y };
+      const p = absOf(parent, depth + 1);
+      return { x: p.x + b.x, y: p.y + b.y };
+    };
+    for (const n of vis.nodes) {
+      if (!Object.hasOwn(merged, n.id)) continue;
+      const size = sizeOf(n), p = absOf(n.id);
+      rects.set(n.id, { ...p, width: merged[n.id].width ?? size.width, height: merged[n.id].height ?? size.height });
+    }
+    const lanes = assignLanes(drawn, rects, new Map(vis.nodes.map((n) => [n.id, n.parentId])));
     return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
-    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0);
+    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id));
     });
   })()), [merged, vis.edges, diffMarks, highlightedIds, outside]);
 
