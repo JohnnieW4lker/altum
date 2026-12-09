@@ -33,7 +33,12 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
         <KindIcon kind={data.nodeKind} />
         <span className="node-card-name" style={removed ? { textDecoration: 'line-through' } : undefined}>{data.name}</span>
         {stepNums.length > 0 && (
-          <span className="node-card-badge" aria-label={`${stepNums.length === 1 ? 'step' : 'steps'} ${stepNums.join(', ')}`}>{stepNums.join(', ')}</span>
+          <span
+            className="node-card-badge" aria-label={`${stepNums.length === 1 ? 'step' : 'steps'} ${stepNums.join(', ')}`}
+            title={`${stepNums.length === 1 ? 'step' : 'steps'} ${stepNums.join(', ')}`}
+          >
+            {stepNums.join(', ')}
+          </span>
         )}
         {data.progress !== null && data.progress.total > 0 && (
           <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>

@@ -129,4 +129,16 @@ describe('Markdown', () => {
     const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
     expect(css).toMatch(/\.node-card-badge\s*\{[^}]*flex-shrink:\s*0/);
   });
+
+  it('a badge with many numbers is capped (ellipsis) so the name keeps room; the full list is in title and aria-label', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const rule = /\.node-card-badge\s*\{([^}]*)\}/.exec(css)![1];
+    expect(rule).toMatch(/max-width:\s*45%/);
+    expect(rule).toMatch(/overflow:\s*hidden/);
+    expect(rule).toMatch(/text-overflow:\s*ellipsis/);
+    const steps = ['1', '2a', '2b', '3a', '3b', '4', '5a', '5b', '6', '7'];
+    render(<NodeCard data={data({ role: 'main', steps })} />);
+    const badge = screen.getByLabelText(`steps ${steps.join(', ')}`);
+    expect(badge.getAttribute('title')).toBe(`steps ${steps.join(', ')}`);
+  });
 });
