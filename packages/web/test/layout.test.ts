@@ -49,6 +49,21 @@ describe('mergeLayout', () => {
   });
 });
 
+describe('mergeLayout negative saved positions', () => {
+  it('shifts children inside the parent padding, preserving relative offsets', () => {
+    const auto = { f: { x: 0, y: 0, width: 300, height: 200 }, a: { x: 10, y: 10, width: 100, height: 50 }, b: { x: 10, y: 80, width: 100, height: 50 } };
+    const saved = { a: { x: -50, y: -30 }, b: { x: 100, y: 40 } };
+    const m = mergeLayout(auto, saved, nodes);
+    expect(m.a.x).toBeGreaterThanOrEqual(20);
+    expect(m.a.y).toBeGreaterThanOrEqual(20);
+    expect(m.b.x - m.a.x).toBe(150);
+    expect(m.b.y - m.a.y).toBe(70);
+    expect(m.f.width! >= m.b.x + 100).toBe(true);
+    expect(m.f.height! >= m.b.y + 50).toBe(true);
+    expect(saved.a.x).toBe(-50);
+  });
+});
+
 describe('collapsedIds', () => {
   it('collects collapsed ids', () => {
     const s = collapsedIds({ a: { x: 0, y: 0, collapsed: true }, b: { x: 0, y: 0 } });

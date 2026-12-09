@@ -114,6 +114,9 @@ export function mergeLayout(
     const parents = new Set(level.map(parentOf).filter((p): p is string => p !== null));
     for (const p of parents) {
       const kids = childrenOf(p);
+      const dx = Math.max(0, PARENT_PADDING - Math.min(...kids.map((k) => out[k.id].x)));
+      const dy = Math.max(0, PARENT_PADDING - Math.min(...kids.map((k) => out[k.id].y)));
+      if (dx > 0 || dy > 0) for (const k of kids) { out[k.id].x += dx; out[k.id].y += dy; }
       const w = Math.max(...kids.map((k) => out[k.id].x + out[k.id].width)) + PARENT_PADDING;
       const h = Math.max(...kids.map((k) => out[k.id].y + out[k.id].height)) + PARENT_PADDING;
       out[p].width = Math.max(out[p].width, w);
