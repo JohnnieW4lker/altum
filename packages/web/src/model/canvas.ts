@@ -53,21 +53,6 @@ function chainOf(graph: BranchGraph, map: ArchitectureMap, id: string) {
   return { ancestors, arch: null, dangling: false };
 }
 
-/** Same endpoint resolution as aggregateEdges: nearest visible graph ancestor, else an `arch:` id. */
-function resolveEndpoint(graph: BranchGraph, id: string, visible: (n: GNode) => boolean): string | null {
-  const seen = new Set<string>();
-  let cur: string | null = id;
-  while (cur !== null) {
-    if (cur.startsWith(ARCH)) return cur;
-    if (seen.has(cur) || !has(graph.nodes, cur)) return null;
-    seen.add(cur);
-    const n: GNode = graph.nodes[cur];
-    if (visible(n)) return n.id;
-    cur = n.parentId;
-  }
-  return null;
-}
-
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 function unplacedNode(): CanvasNode {
@@ -122,7 +107,7 @@ export function systemView(graph: BranchGraph, map: ArchitectureMap, violations:
       id: ARCH + m.id, kind: 'frame',
       parentId: m.parentId !== null && has(map.nodes, m.parentId) ? ARCH + m.parentId : undefined,
       data: {
-        name: m.name, nodeKind: m.kind, status: 'existing', description: m.description,
+        name: m.name, nodeKind: m.kind, status: m.status, description: m.description,
         dimmed: !touched.has(m.id), hiddenClassCount: hidden.get(ARCH + m.id) ?? 0, progress: sum, isBlock: false,
       },
     });
@@ -141,14 +126,11 @@ export function systemView(graph: BranchGraph, map: ArchitectureMap, violations:
   }
 
   const onCanvas = new Set(nodes.map((n) => n.id));
-  const violatingKeys = new Set<string>();
   const violatingIds = new Set(violations.map((v) => v.edgeId));
-  for (const e of Object.values(graph.edges)) {
-    if (!violatingIds.has(e.id)) continue;
-    const from = resolveEndpoint(graph, e.from, isSystemVisible);
-    const to = resolveEndpoint(graph, e.to, isSystemVisible);
-    if (from !== null && to !== null && from !== to) violatingKeys.add(JSON.stringify([from, to]));
-  }
+  const violatingEdges = Object.fromEntries(Object.entries(graph.edges).filter(([id]) => violatingIds.has(id)));
+  const violatingKeys = new Set(
+    aggregateEdges({ ...graph, edges: violatingEdges }, isSystemVisible).map((e) => JSON.stringify([e.from, e.to])),
+  );
   const edges: CanvasEdge[] = aggregateEdges(graph, isSystemVisible)
     .filter((e) => onCanvas.has(e.from) && onCanvas.has(e.to))
     .map((e) => ({
@@ -206,7 +188,7 @@ export function mapView(map: ArchitectureMap, touchedBy: Record<string, string[]
     kind: Object.values(map.nodes).some((c) => c.parentId === m.id) ? 'frame' : 'node',
     parentId: m.parentId !== null && has(map.nodes, m.parentId) ? m.parentId : undefined,
     data: {
-      name: m.name, nodeKind: m.kind, status: 'existing', description: m.description, dimmed: false,
+      name: m.name, nodeKind: m.kind, status: m.status, description: m.description, dimmed: false,
       hiddenClassCount: 0, progress: null, isBlock: false, touchedBy: touchedBy[m.id] ?? [],
     },
   }));

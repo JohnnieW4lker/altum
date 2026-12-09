@@ -142,4 +142,11 @@ describe('mapView', () => {
     expect(v.edges).toHaveLength(1);
     expect(v.edges[0]).toMatchObject({ from: 'app', to: 'domain' });
   });
+
+  it('uses the map node status', () => {
+    const m = map();
+    m.nodes.app.status = 'in-progress';
+    expect(mapView(m, {}).nodes.find((n) => n.id === 'app')!.data.status).toBe('in-progress');
+    expect(systemView(graph(), m, []).nodes.find((n) => n.id === 'arch:app')!.data.status).toBe('in-progress');
+  });
 });
