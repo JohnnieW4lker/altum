@@ -46,6 +46,47 @@ describe('collapseModel', () => {
   });
 });
 
+describe('collapseModel summaries and merged arrows', () => {
+  const nk = (id: string, kind: CanvasNode['kind'], nodeKind: CanvasNode['data']['nodeKind'], parentId?: string): CanvasNode => {
+    const x = n(id, kind, parentId);
+    return { ...x, data: { ...x.data, nodeKind } };
+  };
+  const nodes = [nk('pay', 'frame', 'block'), nk('stripe', 'node', 'class', 'pay'), nk('stripeB', 'node', 'interface', 'pay'),
+    nk('order', 'node', 'class')];
+  const closed = new Set(['pay']);
+
+  it('re-routes a single edge keeping its id', () => {
+    const v = collapseModel({ nodes, edges: [e({ id: 'e1', from: 'order', to: 'stripe' })] }, closed);
+    expect(v.edges).toEqual([e({ id: 'e1', from: 'order', to: 'pay' })]);
+  });
+
+  it('merges edges that land on the same visible pair', () => {
+    const v = collapseModel({ nodes, edges: [
+      e({ id: 'e1', from: 'order', to: 'stripe', kinds: ['depends-on'], label: 'x' }),
+      e({ id: 'e2', from: 'order', to: 'stripeB', kinds: ['calls'] }),
+    ] }, closed);
+    expect(v.edges).toHaveLength(1);
+    expect(v.edges[0]).toMatchObject({ id: 'agg:order->pay', from: 'order', to: 'pay', kinds: ['calls', 'depends-on'], count: 2, violating: false, status: null });
+    expect(v.edges[0].label).toBeUndefined();
+  });
+
+  it('drops internal edges and propagates violating / common status', () => {
+    const v = collapseModel({ nodes, edges: [
+      e({ id: 'in', from: 'stripe', to: 'stripeB' }),
+      e({ id: 'e1', from: 'order', to: 'stripe', status: 'proposed', violating: true }),
+      e({ id: 'e2', from: 'order', to: 'stripeB', status: 'proposed' }),
+    ] }, closed);
+    expect(v.edges).toHaveLength(1);
+    expect(v.edges[0]).toMatchObject({ id: 'agg:order->pay', violating: true, status: 'proposed', count: 2, kinds: ['calls'] });
+  });
+
+  it('summarises hidden classes and changed members', () => {
+    const v = collapseModel({ nodes, edges: [] }, closed, new Set(['stripe']));
+    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 1 });
+    expect(v.hidden.get('pay')).toBe(2);
+  });
+});
+
 describe('scopeChain / viewKey', () => {
   const map = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }, { id: 'orders', kind: 'module', name: 'Orders', parentId: 'domain' }]);
   const graph = mkGraph([{ id: 'pay', kind: 'block', name: 'Payment integration', parentId: 'arch:orders' }]);

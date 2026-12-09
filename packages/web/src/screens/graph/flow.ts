@@ -1,5 +1,5 @@
 import { MarkerType, type Edge } from '@xyflow/react';
-import type { ArchitectureMap, BranchGraph } from '@altum/core';
+import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../../model/canvas';
 
 export type ViewName = 'system' | 'class';
@@ -31,13 +31,15 @@ export interface VisibleModel {
   edges: CanvasEdge[];
   /** collapsed node id → number of hidden descendants */
   hidden: Map<string, number>;
+  /** closed node id → hidden class-level descendants and how many of all hidden descendants are in `changed` */
+  summary: Map<string, { classes: number; changed: number }>;
 }
 
 /**
  * Hide the descendants of collapsed nodes (edges are re-attached to the collapsed ancestor) and turn any
  * frame that ends up with no visible children into a plain node card.
  */
-export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>): VisibleModel {
+export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>, changed: ReadonlySet<string> = new Set()): VisibleModel {
   const ids = new Set(model.nodes.map((n) => n.id));
   const kids = new Map<string, string[]>();
   for (const n of model.nodes) {
@@ -45,17 +47,25 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
   }
   const owner = new Map<string, string>(); // hidden node → collapsed ancestor that hides it
   const hidden = new Map<string, number>();
+  const summary = new Map<string, { classes: number; changed: number }>();
+  const byId = new Map(model.nodes.map((x) => [x.id, x]));
   for (const c of collapsed) {
     if (!ids.has(c) || owner.has(c)) continue;
     const queue = [...(kids.get(c) ?? [])];
     let count = 0;
+    let classes = 0;
+    let nChanged = 0;
     for (let i = 0; i < queue.length; i++) {
       if (owner.has(queue[i])) continue;
       owner.set(queue[i], c);
       count++;
+      const nk = byId.get(queue[i])!.data.nodeKind;
+      if (nk !== null && (CLASS_KINDS as readonly string[]).includes(nk)) classes++;
+      if (changed.has(queue[i])) nChanged++;
       queue.push(...(kids.get(queue[i]) ?? []));
     }
     hidden.set(c, count);
+    summary.set(c, { classes, changed: nChanged });
   }
   const kept = model.nodes.filter((n) => !owner.has(n.id));
   const parentsKept = new Set(kept.filter((n) => n.parentId !== undefined).map((n) => n.parentId!));
@@ -63,10 +73,30 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
     n.kind === 'frame' && !parentsKept.has(n.id) ? { ...n, kind: 'node' } : n);
   const resolve = (id: string) => owner.get(id) ?? id;
   const keptIds = new Set(nodes.map((n) => n.id));
-  const edges = model.edges
-    .map((e) => ({ ...e, from: resolve(e.from), to: resolve(e.to) }))
-    .filter((e) => e.from !== e.to && keptIds.has(e.from) && keptIds.has(e.to));
-  return { nodes, edges, hidden };
+  const groups = new Map<string, { list: CanvasEdge[]; rerouted: boolean }>();
+  for (const e of model.edges) {
+    const from = resolve(e.from), to = resolve(e.to);
+    if (from === to || !keptIds.has(from) || !keptIds.has(to)) continue;
+    const key = `${from}\u0000${to}`;
+    const g = groups.get(key) ?? { list: [], rerouted: false };
+    g.list.push({ ...e, from, to });
+    g.rerouted ||= from !== e.from || to !== e.to;
+    groups.set(key, g);
+  }
+  const edges = [...groups.values()].flatMap(({ list, rerouted }): CanvasEdge[] => {
+    if (list.length === 1 || !rerouted) return list;
+    const { from, to } = list[0];
+    const statuses = new Set(list.map((x) => x.status));
+    const { label: _label, ...rest } = list[0];
+    return [{
+      ...rest, id: `agg:${from}->${to}`,
+      kinds: [...new Set(list.flatMap((x) => x.kinds))].sort(),
+      count: list.reduce((t, x) => t + x.count, 0),
+      violating: list.some((x) => x.violating),
+      status: statuses.size === 1 ? list[0].status : null,
+    }];
+  });
+  return { nodes, edges, hidden, summary };
 }
 
 /** Names from the top-level ancestor down to the scope node (graph nodes and `arch:` map elements). */
