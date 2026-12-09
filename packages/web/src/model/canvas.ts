@@ -335,7 +335,12 @@ export function defaultOpen(model: CanvasModel, changed: ReadonlySet<string>): S
       cur = byNode.get(cur)?.parentId;
     }
   };
-  const edgeById = new Map(model.edges.map((e) => [e.id, e]));
+  // An edge id, or a relation id folded into a flow-mode helper line (`memberIds`), resolves to the drawn arrow.
+  const edgeById = new Map<string, CanvasEdge>();
+  for (const e of model.edges) {
+    edgeById.set(e.id, e);
+    for (const m of e.memberIds ?? []) if (!edgeById.has(m)) edgeById.set(m, e);
+  }
   for (const id of changed) {
     mark(id);
     const e = edgeById.get(id);

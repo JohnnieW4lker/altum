@@ -133,7 +133,9 @@ export function collapseModel(model: Pick<CanvasModel, 'nodes' | 'edges'>, colla
   for (const e of model.edges) {
     const from = resolve(e.from), to = resolve(e.to);
     if (from === to || !keptIds.has(from) || !keptIds.has(to)) continue;
-    const key = `${e.variant ?? ''}\u0000${from}\u0000${to}`;
+    // Helper lines are undirected: both directions of a pair share one group (the first line keeps its direction).
+    const [a, b] = e.variant === 'helper' && to < from ? [to, from] : [from, to];
+    const key = `${e.variant ?? ''}\u0000${a}\u0000${b}`;
     const g = groups.get(key) ?? { list: [], rerouted: false };
     g.list.push({ ...e, from, to });
     g.rerouted ||= from !== e.from || to !== e.to;

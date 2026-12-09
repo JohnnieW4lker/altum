@@ -252,4 +252,24 @@ describe('canvasView flow mode', () => {
     const v = canvasView(g2, m, []);
     expect(v.edges).toMatchObject([{ id: 'x', variant: 'step', stepNumbers: ['1'] }]);
   });
+
+  it('defaultOpen opens the path to a changed relation hidden behind a helper line', () => {
+    const v = canvasView(g, m, [], { flow: 'checkout' });
+    expect(v.edges.some((e) => e.id === 'r1')).toBe(false);
+    expect(defaultOpen(v, new Set()).has('blk')).toBe(false);
+    expect(defaultOpen(v, new Set(['r1'])).has('blk')).toBe(true);
+  });
+
+  it('defaultOpen opens the path to a changed step edge', () => {
+    const v = canvasView(g, m, []);
+    expect(defaultOpen(v, new Set(['s2'])).has('blk')).toBe(true);
+  });
+
+  it('a step ending at an arch: frame makes it main with its step numbers', () => {
+    const g2 = mkGraph(nodes, [{ id: 'x', from: 'A', to: 'arch:domain', kind: 'flow', flow: 'f' }]);
+    const v = canvasView(g2, m, []);
+    expect(node(v, 'arch:domain').kind).toBe('frame');
+    expect(node(v, 'arch:domain').data).toMatchObject({ role: 'main', steps: ['1'] });
+    expect(v.edges).toMatchObject([{ id: 'x', from: 'A', to: 'arch:domain', variant: 'step' }]);
+  });
 });

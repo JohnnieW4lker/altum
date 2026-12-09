@@ -181,6 +181,17 @@ describe('collapseModel in flow mode', () => {
     expect(edgeMarkClasses(h, new Map([['r3', 'changed']]), undefined)).toBe('edge-diff-changed');
   });
 
+  it('helper lines in opposite directions to the same closed box merge', () => {
+    const helper = (id: string, from: string, to: string, members: string[]): CanvasEdge =>
+      e({ id, from, to, kinds: [], variant: 'helper', memberIds: members });
+    const v = collapseModel({ nodes, edges: [
+      helper('helper:stripe->order', 'order', 'stripe', ['r1']),
+      helper('helper:stripeB->order', 'stripeB', 'order', ['r2']),
+    ] }, closed);
+    expect(v.edges).toHaveLength(1);
+    expect(v.edges[0]).toMatchObject({ variant: 'helper', from: 'order', to: 'pay', memberIds: ['r1', 'r2'] });
+  });
+
   it('a closed box summary lists the step numbers inside it', () => {
     const v = collapseModel({ nodes, edges: [step('s2', 'stripeB', 'order', '3a'), step('s1', 'order', 'stripe', '2'),
       step('s0', 'h', 'order', '1')] }, closed);
