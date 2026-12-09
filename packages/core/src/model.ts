@@ -1,7 +1,7 @@
 export const SYSTEM_KINDS = ['system','container','layer','module','external'] as const;
 export const CLASS_KINDS = ['class','interface','abstract-class','enum','trait','function'] as const;
 export type NodeKind = typeof SYSTEM_KINDS[number] | typeof CLASS_KINDS[number] | 'block';
-export const EDGE_KINDS = ['depends-on','calls','implements','extends','creates','publishes','subscribes','reads','writes'] as const;
+export const EDGE_KINDS = ['depends-on','calls','implements','extends','creates','publishes','subscribes','reads','writes','flow'] as const;
 export type EdgeKind = typeof EDGE_KINDS[number];
 export const STATUSES = ['proposed','approved','in-progress','done','missing','removed','existing'] as const;
 export type Status = typeof STATUSES[number];
@@ -26,14 +26,15 @@ export interface GNode {
 export interface GEdge {
   id: string; from: string; to: string;   // endpoints may be `arch:<mapId>` in graphs
   kind: EdgeKind; label?: string; status: Status;
+  flow?: string; after?: string; when?: string;   // only on kind 'flow' (a flow step)
   createdBy: Actor; updatedBy: Actor; updatedRev: number;
 }
 export type NodeInput = Pick<GNode,'id'|'kind'|'name'> & Partial<Pick<GNode,'description'|'parentId'|'status'|'tags'|'details'|'codeRef'|'paths'|'rules'>>;
-export type EdgeInput = Pick<GEdge,'from'|'to'|'kind'> & Partial<Pick<GEdge,'id'|'label'|'status'>>;
+export type EdgeInput = Pick<GEdge,'from'|'to'|'kind'> & Partial<Pick<GEdge,'id'|'label'|'status'|'flow'|'after'|'when'>>;
 /** In patches, `null` on an optional field means "clear this field" (`parentId: null` still means root). */
 type Clearable<T, K extends keyof T> = { [P in keyof T]: P extends K ? T[P] | null : T[P] };
 export type NodePatch = Clearable<Partial<Omit<NodeInput,'id'>>, 'details'|'codeRef'|'paths'|'rules'>;
-export type EdgePatch = Clearable<Partial<Pick<GEdge,'kind'|'label'|'status'>>, 'label'>;
+export type EdgePatch = Clearable<Partial<Pick<GEdge,'kind'|'label'|'status'|'flow'|'after'|'when'>>, 'label'|'after'|'when'>;
 
 export type Op =
   | { op: 'addNode'; node: NodeInput }

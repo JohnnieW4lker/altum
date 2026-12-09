@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyOps, flowSteps, invertRecord, isFlowEdge, nextAfter, removeStepOps, renderOutline, validateDoc,
+  type EdgeInput,
+} from '../src/index.js';
+import { mkGraph, mkMap } from './helpers.js';
+
+const nodes = [
+  { id: 'a', kind: 'class' as const, name: 'Order' },
+  { id: 'b', kind: 'class' as const, name: 'StripeGateway' },
+  { id: 'c', kind: 'class' as const, name: 'Mailer' },
+];
+const step = (id: string, over: Partial<EdgeInput> = {}): EdgeInput =>
+  ({ id, from: 'a', to: 'b', kind: 'flow', flow: 'checkout', ...over });
+const g = (...edges: EdgeInput[]) => mkGraph(nodes, edges);
+const numbers = (doc: ReturnType<typeof g>, flow = 'checkout') =>
+  flowSteps(doc).find((f) => f.name === flow)!.steps.map((s) => [s.edge.id, s.number]);
+
+describe('flow edges via ops', () => {
+  it('adds a flow edge with its fields (flow trimmed)', () => {
+    const { doc } = applyOps(g(), [{ op: 'addEdge', edge: step('s1', { flow: ' checkout ', after: undefined, when: 'paid', label: 'go' }) }], 'user');
+    expect(doc.edges.s1).toMatchObject({ kind: 'flow', flow: 'checkout', when: 'paid', label: 'go' });
+    expect(isFlowEdge(doc.edges.s1)).toBe(true);
+  });
+  it('updateEdge sets and clears when/after', () => {
+    const base = g(step('s1'), step('s2'));
+    const set = applyOps(base, [{ op: 'updateEdge', id: 's2', set: { after: 's1', when: 'x' } }], 'user').doc;
+    expect(set.edges.s2).toMatchObject({ after: 's1', when: 'x' });
+    const cleared = applyOps(set, [{ op: 'updateEdge', id: 's2', set: { after: null, when: null } }], 'user').doc;
+    expect(cleared.edges.s2.after).toBeUndefined();
+    expect(Object.hasOwn(cleared.edges.s2, 'when')).toBe(false);
+  });
+  it('undo of an after/when/flow change restores them', () => {
+    const base = g(step('s1'), step('s2', { after: 's1', when: 'old' }));
+    const { doc, record } = applyOps(base, [{ op: 'updateEdge', id: 's2', set: { after: null, when: 'new', flow: 'pay' } }], 'user');
+    const back = applyOps(doc, invertRecord(record), 'user').doc;
+    expect(back.edges.s2).toMatchObject({ after: 's1', when: 'old', flow: 'checkout' });
+    const rec2 = applyOps(base, [{ op: 'updateEdge', id: 's1', set: { when: 'w' } }], 'user');
+    const back2 = applyOps(rec2.doc, invertRecord(rec2.record), 'user').doc;
+    expect(Object.hasOwn(back2.edges.s1, 'when')).toBe(false);
+  });
+});
+
+describe('flow validation', () => {
+  it('errors on flow fields of a non-flow edge', () => {
+    const doc = g({ id: 'x', from: 'a', to: 'b', kind: 'calls', when: 'paid' });
+    expect(validateDoc(doc).some((i) => i.level === 'error' && i.elementId === 'x')).toBe(true);
+    expect(() => applyOps(g(), [{ op: 'addEdge', edge: { id: 'x', from: 'a', to: 'b', kind: 'calls', after: 'q' } }], 'user')).toThrow();
+  });
+  it('errors on a flow edge without flow', () => {
+    expect(validateDoc(g(step('s', { flow: undefined }))).some((i) => i.level === 'error')).toBe(true);
+    expect(validateDoc(g(step('s', { flow: '  ' }))).some((i) => i.level === 'error')).toBe(true);
+  });
+  it('errors on a flow edge in the architecture map', () => {
+    const m = mkMap([{ id: 'x', kind: 'layer', name: 'X' }, { id: 'y', kind: 'layer', name: 'Y' }],
+      [{ id: 's', from: 'x', to: 'y', kind: 'flow', flow: 'f' }]);
+    expect(validateDoc(m).some((i) => i.level === 'error' && i.elementId === 's')).toBe(true);
+  });
+  it('warns on dangling, wrong-kind, other-flow and cyclic after', () => {
+    const doc = g(
+      step('s1', { after: 'nope' }),
+      { id: 'r', from: 'a', to: 'b', kind: 'calls' },
+      step('s2', { after: 'r' }),
+      step('o', { flow: 'other' }),
+      step('s3', { after: 'o' }),
+      step('c1', { after: 'c2' }), step('c2', { after: 'c1' }),
+    );
+    const issues = validateDoc(doc);
+    expect(issues.filter((i) => i.level === 'error')).toEqual([]);
+    const warned = new Set(issues.filter((i) => i.level === 'warning').map((i) => i.elementId));
+    expect([...warned].sort()).toEqual(['c1', 'c2', 's1', 's2', 's3']);
+  });
+});
+
+describe('flowSteps numbering', () => {
+  it('chain + fork: 1, 2, 3a, 3b, 4a', () => {
+    const doc = g(step('s1'), step('s2', { after: 's1' }), step('s3a', { after: 's2' }), step('s3b', { after: 's2' }), step('s4', { after: 's3a' }));
+    expect(numbers(doc)).toEqual([['s1', '1'], ['s2', '2'], ['s3a', '3a'], ['s4', '4a'], ['s3b', '3b']]);
+  });
+  it('nested fork: 5aa, 5ab', () => {
+    const doc = g(step('s1'), step('s2', { after: 's1' }), step('s3a', { after: 's2' }), step('s3b', { after: 's2' }),
+      step('s4', { after: 's3a' }), step('s5a', { after: 's4' }), step('s5b', { after: 's4' }));
+    const n = Object.fromEntries(numbers(doc));
+    expect(n).toMatchObject({ s4: '4a', s5a: '5aa', s5b: '5ab' });
+  });
+  it('two first steps: 1a, 1b; ordered by id regardless of insertion', () => {
+    const doc = g(step('s2'), step('s1'));
+    expect(numbers(doc)).toEqual([['s1', '1a'], ['s2', '1b']]);
+  });
+  it('dangling or cyclic after counts as a first step; depth is reported', () => {
+    expect(numbers(g(step('s1', { after: 'gone' })))).toEqual([['s1', '1']]);
+    const cyc = g(step('c1', { after: 'c2' }), step('c2', { after: 'c1' }));
+    expect(numbers(cyc)).toEqual([['c1', '1a'], ['c2', '1b']]);
+    const doc = g(step('s1'), step('s2', { after: 's1' }));
+    expect(flowSteps(doc)[0].steps.map((s) => s.depth)).toEqual([1, 2]);
+  });
+  it('flows sorted by name', () => {
+    expect(flowSteps(g(step('s1', { flow: 'b' }), step('s2', { flow: 'a' }))).map((f) => f.name)).toEqual(['a', 'b']);
+  });
+});
+
+describe('nextAfter / removeStepOps', () => {
+  it('nextAfter picks the latest step ending at the node', () => {
+    const doc = g(step('s1'), step('s2'));
+    doc.edges.s1.updatedRev = 5; doc.edges.s2.updatedRev = 3;
+    expect(nextAfter(doc, 'checkout', 'b')).toBe('s1');
+    expect(nextAfter(doc, 'checkout', 'a')).toBeUndefined();
+    expect(nextAfter(doc, 'other', 'b')).toBeUndefined();
+  });
+  it('removeStepOps re-links followers', () => {
+    const doc = g(step('s1'), step('s2', { after: 's1' }), step('s3', { after: 's2' }), step('s4', { after: 's2' }));
+    const ops = removeStepOps(doc, 's2');
+    expect(ops).toEqual([
+      { op: 'updateEdge', id: 's3', set: { after: 's1' } },
+      { op: 'updateEdge', id: 's4', set: { after: 's1' } },
+      { op: 'removeEdge', id: 's2' },
+    ]);
+    const out = applyOps(doc, ops, 'user').doc;
+    expect(out.edges.s3.after).toBe('s1');
+    const first = removeStepOps(doc, 's1');
+    expect(first[0]).toEqual({ op: 'updateEdge', id: 's2', set: { after: null } });
+    expect(applyOps(doc, first, 'user').doc.edges.s2.after).toBeUndefined();
+  });
+});
+
+describe('outline Flows section', () => {
+  it('lists steps with names, when and label', () => {
+    const doc = g(step('s1', { label: 'place' }), step('s2', { after: 's1', when: 'paid', label: 'charge card' }), step('s3', { after: 's1', from: 'b', to: 'c' }));
+    const out = renderOutline({ graph: doc });
+    expect(out).toContain('Flows:\n  checkout\n    1 Order → StripeGateway: place\n    2a [paid] Order → StripeGateway: charge card\n    2b StripeGateway → Mailer');
+  });
+  it('uses map node names for arch: endpoints when the map is given, else raw id', () => {
+    const map = mkMap([{ id: 'infra', kind: 'layer', name: 'Infrastructure' }]);
+    const doc = g(step('s1', { to: 'arch:infra' }));
+    expect(renderOutline({ graph: doc, map })).toContain('Order → Infrastructure');
+    expect(renderOutline({ graph: doc })).toContain('Order → arch:infra');
+  });
+  it('has no Flows section without flow edges', () => {
+    expect(renderOutline({ graph: g() })).not.toContain('Flows');
+  });
+});

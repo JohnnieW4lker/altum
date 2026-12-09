@@ -1,5 +1,5 @@
 import { CLASS_KINDS } from './model.js';
-import type { BranchGraph, Doc, EdgeKind, GNode, Status } from './model.js';
+import type { BranchGraph, Doc, EdgeKind, GEdge, GNode, Op, Status } from './model.js';
 
 const ARCH_PREFIX = 'arch:';
 
@@ -85,4 +85,91 @@ export function aggregateEdges(
   return [...groups.values()]
     .map((g) => ({ from: g.from, to: g.to, count: g.count, kinds: [...g.kinds].sort() }))
     .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : a.to > b.to ? 1 : 0));
+}
+
+export interface FlowStep { edge: GEdge; number: string; depth: number }
+export interface FlowInfo { name: string; steps: FlowStep[] }
+
+export const isFlowEdge = (e: GEdge): boolean => e.kind === 'flow';
+
+const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+const letter = (i: number): string => {
+  let s = '';
+  for (let n = i; n >= 0; n = Math.floor(n / 26) - 1) s = String.fromCharCode(97 + (n % 26)) + s;
+  return s;
+};
+
+/** Per flow (sorted by name), its steps in pre-order with computed numbers. Invalid or cyclic `after` = first step. */
+export function flowSteps(doc: Doc): FlowInfo[] {
+  const byFlow = new Map<string, GEdge[]>();
+  for (const e of Object.values(doc.edges)) {
+    if (!isFlowEdge(e) || typeof e.flow !== 'string' || e.flow === '') continue;
+    let list = byFlow.get(e.flow);
+    if (!list) byFlow.set(e.flow, (list = []));
+    list.push(e);
+  }
+  const out: FlowInfo[] = [];
+  for (const name of [...byFlow.keys()].sort(cmp)) {
+    const edges = byFlow.get(name)!;
+    const ids = new Set(edges.map((e) => e.id));
+    const validAfter = (e: GEdge): string | undefined => (e.after !== undefined && ids.has(e.after) ? e.after : undefined);
+    // steps on an `after` cycle become first steps
+    const parentOf = new Map<string, string | undefined>();
+    for (const e of edges) {
+      const seen = new Set<string>([e.id]);
+      let cur: string | undefined = validAfter(e);
+      let cyclic = false;
+      while (cur !== undefined) {
+        if (seen.has(cur)) { cyclic = cur === e.id; break; }
+        seen.add(cur);
+        cur = validAfter(doc.edges[cur]);
+      }
+      parentOf.set(e.id, cyclic ? undefined : validAfter(e));
+    }
+    const kids = new Map<string | undefined, GEdge[]>();
+    for (const e of edges) {
+      const p = parentOf.get(e.id);
+      let list = kids.get(p);
+      if (!list) kids.set(p, (list = []));
+      list.push(e);
+    }
+    const steps: FlowStep[] = [];
+    const walk = (parent: string | undefined, depth: number, letters: string, guard: Set<string>): void => {
+      const sibs = (kids.get(parent) ?? []).sort((a, b) => cmp(a.id, b.id));
+      sibs.forEach((e, i) => {
+        if (guard.has(e.id)) return;
+        const l = letters + (sibs.length > 1 ? letter(i) : '');
+        steps.push({ edge: e, number: `${depth}${l}`, depth });
+        walk(e.id, depth + 1, l, new Set([...guard, e.id]));
+      });
+    };
+    walk(undefined, 1, '', new Set());
+    out.push({ name, steps });
+  }
+  return out;
+}
+
+/** The step of `flow` ending at `fromNodeId` that changed most recently (then highest id); the natural `after` for a new step. */
+export function nextAfter(doc: Doc, flow: string, fromNodeId: string): string | undefined {
+  let best: GEdge | undefined;
+  for (const e of Object.values(doc.edges)) {
+    if (!isFlowEdge(e) || e.flow !== flow || e.to !== fromNodeId) continue;
+    if (!best || e.updatedRev > best.updatedRev || (e.updatedRev === best.updatedRev && e.id > best.id)) best = e;
+  }
+  return best?.id;
+}
+
+/** Re-link every follower to the removed step's `after` (null when none), then remove the step. */
+export function removeStepOps(doc: Doc, edgeId: string): Op[] {
+  const removed = doc.edges[edgeId];
+  const ops: Op[] = [];
+  if (removed) {
+    for (const e of Object.values(doc.edges).sort((a, b) => cmp(a.id, b.id))) {
+      if (e.id !== edgeId && isFlowEdge(e) && e.after === edgeId) {
+        ops.push({ op: 'updateEdge', id: e.id, set: { after: removed.after ?? null } });
+      }
+    }
+  }
+  ops.push({ op: 'removeEdge', id: edgeId });
+  return ops;
 }

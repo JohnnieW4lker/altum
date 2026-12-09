@@ -1,6 +1,6 @@
 import {
   CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS,
-  type ArchitectureMap, type Doc, type GNode, type Issue, type NodeKind,
+  type ArchitectureMap, type Doc, type GEdge, type GNode, type Issue, type NodeKind,
 } from './model.js';
 
 const ARCH_PREFIX = 'arch:';
@@ -89,6 +89,15 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
   for (const e of Object.values(doc.edges)) {
     if (!(EDGE_KINDS as readonly string[]).includes(e.kind)) err(`edge '${e.id}' has unknown kind '${e.kind}'`, e.id);
     if (!(STATUSES as readonly string[]).includes(e.status)) err(`edge '${e.id}' has unknown status '${e.status}'`, e.id);
+    if (e.kind === 'flow') {
+      if (typeof e.flow !== 'string' || e.flow.trim() === '') err(`flow edge '${e.id}' needs a non-empty flow name`, e.id);
+      else if (e.flow !== e.flow.trim()) err(`flow edge '${e.id}' has an untrimmed flow name`, e.id);
+      if (isMap) err(`edge '${e.id}' is a flow step, which is not allowed in the architecture map`, e.id);
+    } else {
+      for (const f of ['flow', 'after', 'when'] as const) {
+        if (e[f] !== undefined) err(`edge '${e.id}' has '${f}', which is only allowed on flow edges`, e.id);
+      }
+    }
     for (const end of [e.from, e.to]) {
       if (end.startsWith(ARCH_PREFIX)) {
         if (isMap) err(`edge '${e.id}' has arch reference '${end}', not allowed inside the architecture map`, e.id);
@@ -99,6 +108,25 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
         err(`edge '${e.id}' endpoint '${end}' does not exist`, e.id);
       }
     }
+  }
+
+  // flow `after` links: must name another step of the same flow, and must not loop
+  const stepAfterProblem = (e: GEdge): string | undefined => {
+    if (e.after === undefined) return undefined;
+    if (!has(doc.edges, e.after)) return `names missing step '${e.after}'`;
+    const t = doc.edges[e.after];
+    if (t.kind !== 'flow') return `names '${e.after}', which is not a flow step`;
+    if (t.flow !== e.flow) return `names '${e.after}', a step of another flow`;
+    return undefined;
+  };
+  for (const e of Object.values(doc.edges)) {
+    if (e.kind !== 'flow' || e.after === undefined) continue;
+    const problem = stepAfterProblem(e);
+    if (problem) { warn(`flow step '${e.id}' has 'after' that ${problem}; treated as a first step`, e.id); continue; }
+    const seen = new Set<string>([e.id]);
+    let cur: GEdge | undefined = doc.edges[e.after];
+    while (cur && !seen.has(cur.id) && cur.after !== undefined && !stepAfterProblem(cur)) { seen.add(cur.id); cur = doc.edges[cur.after]; }
+    if (cur && cur.id === e.id) warn(`flow step '${e.id}' is part of an 'after' cycle; treated as a first step`, e.id);
   }
 
   // Rule targets are bare map ids; warning (not error) so removing a map node never blocks later map edits.

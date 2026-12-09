@@ -26,8 +26,8 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 /** Apply a patch to an element; returns the sorted names of fields whose value actually changed. */
 const NODE_PATCH_KEYS = new Set(['name', 'kind', 'description', 'parentId', 'status', 'tags', 'details', 'codeRef', 'paths', 'rules']);
-const EDGE_PATCH_KEYS = new Set(['kind', 'label', 'status']);
-const CLEARABLE = new Set(['details', 'codeRef', 'paths', 'rules', 'label']);
+const EDGE_PATCH_KEYS = new Set(['kind', 'label', 'status', 'flow', 'after', 'when']);
+const CLEARABLE = new Set(['details', 'codeRef', 'paths', 'rules', 'label', 'after', 'when']);
 
 function patch(target: object, set: object, allowed: Set<string>, fail: (msg: string) => never): string[] {
   const t = target as Record<string, unknown>;
@@ -96,6 +96,7 @@ export function applyOps<D extends Doc>(
         const edge: GEdge = {
           status: 'proposed', ...structuredClone(input), id, createdBy: actor, updatedBy: actor, updatedRev: rev,
         };
+        if (typeof edge.flow === 'string') edge.flow = edge.flow.trim();
         result.edges[id] = edge;
         changes.push({ target: 'edge', id, action: 'add', fields: [], after: structuredClone(edge) });
         break;
@@ -104,7 +105,8 @@ export function applyOps<D extends Doc>(
         if (!has(result.edges, op.id)) fail(`edge '${op.id}' not found`);
         const edge = result.edges[op.id]!;
         const before = structuredClone(edge);
-        const fields = patch(edge, op.set, EDGE_PATCH_KEYS, fail);
+        const set = typeof op.set.flow === 'string' ? { ...op.set, flow: op.set.flow.trim() } : op.set;
+        const fields = patch(edge, set, EDGE_PATCH_KEYS, fail);
         if (fields.length === 0) break;
         edge.updatedBy = actor; edge.updatedRev = rev;
         changes.push({ target: 'edge', id: op.id, action: 'update', fields, before, after: structuredClone(edge) });

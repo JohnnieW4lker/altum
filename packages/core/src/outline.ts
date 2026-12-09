@@ -1,4 +1,4 @@
-import { childrenOf, effectiveStatus, progress } from './derive.js';
+import { childrenOf, effectiveStatus, flowSteps, progress } from './derive.js';
 import type { ArchitectureMap, BranchGraph, Doc, GEdge, GNode, Rule } from './model.js';
 import type { Violation } from './rules.js';
 
@@ -113,6 +113,23 @@ export function renderOutline(opts: {
     lines.push('Edges:');
     for (const e of edges.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
       lines.push(`  ${e.from} -${e.kind}-> ${e.to} (${e.status})`);
+    }
+  }
+  const doc = graph ?? map;
+  const flows = doc ? flowSteps(doc) : [];
+  if (flows.length > 0) {
+    const nameOf = (id: string): string => {
+      if (doc && Object.hasOwn(doc.nodes, id)) return doc.nodes[id].name;
+      if (id.startsWith(ARCH_PREFIX) && map && Object.hasOwn(map.nodes, id.slice(ARCH_PREFIX.length))) return map.nodes[id.slice(ARCH_PREFIX.length)].name;
+      return id;
+    };
+    lines.push('Flows:');
+    for (const f of flows) {
+      lines.push(`  ${f.name}`);
+      for (const s of f.steps) {
+        const e = s.edge;
+        lines.push(`    ${s.number}${e.when ? ` [${e.when}]` : ''} ${nameOf(e.from)} → ${nameOf(e.to)}${e.label ? `: ${e.label}` : ''}`);
+      }
     }
   }
   if (opts.violations?.length) {
