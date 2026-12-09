@@ -155,6 +155,7 @@ describe('http', () => {
     const a2 = await buildApp(ws, { webDist: dist });
     expect((await a2.inject('/')).body).toBe('<p>SPA</p>');
     expect((await a2.inject('/some/route')).body).toBe('<p>SPA</p>');
+    expect((await a2.inject('/project/x/branch/feat%2Forders')).body).toBe('<p>SPA</p>');
     expect((await a2.inject('/api/zzz')).statusCode).toBe(404);
     await a2.close();
   });

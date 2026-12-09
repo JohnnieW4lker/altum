@@ -10,7 +10,9 @@
   },
   "scripts": {
     "build": "npm run build -ws",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:web": "npm run dev -w @altum/web",
+    "e2e": "npm run e2e -w @altum/web"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
