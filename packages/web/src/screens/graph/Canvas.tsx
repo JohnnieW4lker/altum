@@ -61,8 +61,8 @@ export interface CanvasProps {
   focus: string | null;
   /** Unseen-change ids (graph nodes and edges): default-open state and the `K changed` summary of closed boxes. */
   changedIds?: ReadonlySet<string>;
-  /** Filled with a function that pins every drawn box without a saved entry (called before Mark seen reloads). */
-  pinOpenRef?: { current: (() => void) | null };
+  /** Filled with a function that pins every drawn box without a saved entry; resolves once the layout PUT settles. */
+  pinOpenRef?: { current: (() => Promise<void>) | null };
   /** Architecture map only: map id → branches whose active graphs touch it. */
   touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
@@ -136,9 +136,9 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
     [auto, sig, saved, vis.nodes],
   );
 
-  const persist = useCallback((positions: Positions, local: SavedLayout) => {
+  const persist = useCallback((positions: Positions, local: SavedLayout): Promise<void> => {
     setOverrides((o) => ({ ...o, [key]: { ...(o[key] ?? {}), ...local } }));
-    api.layout(graph.type, graph.id, key, positions).catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
+    return api.layout(graph.type, graph.id, key, positions).then(() => undefined, (e: unknown) => { onError?.(e instanceof Error ? e.message : String(e)); });
   }, [graph.type, graph.id, key, onError]);
 
   const toggleCollapse = useCallback((id: string) => {
@@ -154,7 +154,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
   // was open only because of an unseen change does not move under the user.
   useEffect(() => {
     if (pinOpenRef === undefined) return undefined;
-    pinOpenRef.current = () => {
+    pinOpenRef.current = async () => {
       if (readOnly || isMap || merged === null) return;
       const positions: Positions = {};
       for (const [nid, b] of Object.entries(merged)) {
@@ -162,7 +162,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpe
           positions[nid] = { x: b.x, y: b.y, ...(collapsed.has(nid) ? { collapsed: true } : {}) };
         }
       }
-      if (Object.keys(positions).length > 0) persist(positions, positions);
+      if (Object.keys(positions).length > 0) await persist(positions, positions);
     };
     return () => { pinOpenRef.current = null; };
   }, [pinOpenRef, readOnly, isMap, merged, saved, collapsed, persist]);

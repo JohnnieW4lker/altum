@@ -224,6 +224,26 @@ describe('GraphScreen', () => {
     expect(screen.queryByText('Index')).toBeNull(); // closed-by-default boxes are pinned closed
   });
 
+  it('Mark seen waits for the pin PUT to settle before reloading', async () => {
+    h.graph.mockResolvedValueOnce({ ...bundle(), unseen: stripeChange() });
+    let saved: Record<string, unknown> = {};
+    let release!: () => void;
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => new Promise((r) => {
+      release = () => { saved = { ...saved, ...pos }; r({}); };
+    }));
+    h.graph.mockImplementation(() => { const b = bundle(); b.graph.layout = { canvas: saved as never }; return Promise.resolve(b); });
+    renderScreen();
+    await screen.findByText('StripeGateway');
+    await userEvent.click(screen.getByRole('button', { name: /^1 changes?$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(h.layout).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(h.graph).toHaveBeenCalledTimes(1); // no reload while the PUT is pending
+    await act(async () => { release(); });
+    await waitFor(() => expect(h.graph).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('StripeGateway')).toBeTruthy();
+  });
+
   it('double-click focuses a block with an All breadcrumb that clears the focus', async () => {
     renderScreen();
     // user-event's mousedown has no `view` in jsdom, which d3-zoom (pane) dereferences; fire the dblclick directly.

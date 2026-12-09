@@ -160,7 +160,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   // A focus whose box no longer exists (deleted, or absent from a past revision) is treated as no focus.
   const currentFocus = data !== null && focus !== null && scopeChain(data.graph, data.map, focus).length > 0 ? focus : null;
   useEffect(() => { if (data !== null && focus !== null && currentFocus === null) setFocus(null); }, [data, focus, currentFocus]);
-  const pinOpenRef = useRef<(() => void) | null>(null);
+  const pinOpenRef = useRef<(() => Promise<void>) | null>(null);
   const defaultParent = data !== null && currentFocus !== null
     && (currentFocus.startsWith('arch:') || (Object.hasOwn(data.graph.nodes, currentFocus) && data.graph.nodes[currentFocus].kind === 'block'))
     ? currentFocus : null;
@@ -235,7 +235,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onSelect={(id, target) => {
               if (target === 'node' ? Object.hasOwn(graph.nodes, id) : Object.hasOwn(graph.edges, id)) setSelected({ kind: target, id });
             }}
-            onSeen={() => { pinOpenRef.current?.(); openDrawer(null); void reload(); }}
+            onSeen={() => { void (async () => { await pinOpenRef.current?.(); openDrawer(null); await reload(); })(); }}
             onClose={() => openDrawer(null)}
           />
         )}
