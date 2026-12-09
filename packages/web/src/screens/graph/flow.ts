@@ -12,9 +12,9 @@ export function edgeLabel(e: CanvasEdge): string {
   return e.label !== undefined && e.label !== '' ? `${base} · ${e.label}` : base;
 }
 
-export function toFlowEdge(e: CanvasEdge): Edge {
+export function toFlowEdge(e: CanvasEdge, extraClass = ''): Edge {
   const removed = e.status === 'removed';
-  const classes = [e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : ''].filter(Boolean).join(' ');
+  const classes = [e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass].filter(Boolean).join(' ');
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
     ...(classes !== '' ? { className: classes } : {}),

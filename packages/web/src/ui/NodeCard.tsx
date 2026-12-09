@@ -11,6 +11,8 @@ export type NodeCardData = CanvasNode['data'] & {
   onOpen?: () => void;
   /** Editing: shows a button that adds a child under this block. */
   onAddChild?: () => void;
+  /** History diff mode: how this element differs from the viewed revision. */
+  diff?: 'added' | 'removed' | 'changed';
 };
 
 export function NodeCard({ data, highlighted = false }: { data: NodeCardData; highlighted?: boolean }) {
@@ -18,7 +20,7 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
   const removed = data.status === 'removed';
   const cls = [
     'node-card', `status-${data.status}`, data.isBlock ? 'block' : '', data.frame ? 'frame' : '',
-    data.dimmed ? 'dimmed' : '', highlighted ? 'highlighted' : '', removed ? 'removed' : '',
+    data.dimmed ? 'dimmed' : '', highlighted ? 'highlighted' : '', removed ? 'removed' : '', data.diff !== undefined ? `diff-${data.diff}` : '',
   ].filter(Boolean).join(' ');
   const classes = data.hiddenClassCount;
   return (

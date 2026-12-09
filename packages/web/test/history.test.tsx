@@ -1,0 +1,168 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ChangeRecord } from '@altum/core';
+import { mkGraph, mkMap } from '../../core/test/helpers';
+import type { Chat, GraphBundle, ProjectEntry } from '../src/api';
+
+const h = vi.hoisted(() => ({
+  projects: vi.fn(), graph: vi.fn(), chats: vi.fn(), layout: vi.fn(), history: vi.fn(), docAt: vi.fn(), seen: vi.fn(),
+}));
+vi.mock('../src/api', async (orig) => ({
+  ...(await orig<typeof import('../src/api')>()),
+  api: { projects: h.projects, graph: h.graph, chats: h.chats, layout: h.layout, history: h.history, docAt: h.docAt, seen: h.seen },
+}));
+vi.mock('../src/live', () => ({ subscribe: () => () => {}, useOnline: () => true }));
+
+import { ChangesDrawer } from '../src/screens/graph/ChangesDrawer';
+import { HistoryDrawer } from '../src/screens/graph/HistoryDrawer';
+import { GraphScreen } from '../src/screens/GraphScreen';
+
+const mk = (rev: number) => {
+  const g = mkGraph(
+    [{ id: 'Alpha', kind: 'class', name: 'Alpha' }, { id: 'Beta', kind: 'class', name: 'Beta', description: 'changed now' }],
+    [{ id: 'e1', from: 'Alpha', to: 'Beta', kind: 'depends-on' }],
+  );
+  g.id = 'g1'; g.projectId = 'p1'; g.revision = rev; g.branch = 'feat/orders'; g.chatIds = ['c1', 'c2'];
+  return g;
+};
+const records = (): ChangeRecord[] => {
+  const g = mk(5);
+  return [
+    { revision: 3, actor: 'agent:claude-code:c1', at: '2026-01-01T10:00:00Z', changes: [{ target: 'node', id: 'Alpha', action: 'add', fields: [], after: g.nodes.Alpha }] },
+    { revision: 4, actor: 'agent:claude-code:c1', at: '2026-01-01T11:00:00Z', changes: [
+      { target: 'node', id: 'Beta', action: 'update', fields: ['description'], before: { ...g.nodes.Beta, description: 'old' }, after: g.nodes.Beta },
+      { target: 'edge', id: 'e1', action: 'add', fields: [], after: g.edges.e1 },
+    ] },
+  ];
+};
+const bundle = (unseen: ChangeRecord[]): GraphBundle => ({
+  graph: mk(5), map: mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]), violations: [], unseen, previousSeen: 2,
+});
+const entry = (): ProjectEntry => ({
+  id: 'p1', name: 'shop', root: '/shop', createdAt: '2026-01-01T00:00:00Z', hasMap: true, mapUnseenByUser: 0,
+  graphs: [{ id: 'g1', branch: 'feat/orders', state: 'active', title: 'Orders', revision: 5, chatIds: ['c1', 'c2'], unseenByUser: 3, progress: { done: 0, total: 1 }, branchExists: true }],
+});
+const chat = (id: string, updatedAt: string): Chat => ({
+  id, projectId: 'p1', branch: 'feat/orders', title: `Chat ${id}`, client: 'agent:claude-code:c1', createdAt: '2026-01-01T00:00:00Z', updatedAt, graphId: 'g1',
+});
+
+let written: string[] = [];
+beforeEach(() => {
+  for (const m of Object.values(h)) m.mockReset();
+  written = [];
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (t: string) => { written.push(t); return Promise.resolve(); } } });
+  h.projects.mockResolvedValue([entry()]);
+  h.chats.mockResolvedValue([chat('c1', '2026-01-01T00:00:00Z'), chat('c2', '2026-01-02T00:00:00Z')]);
+  h.layout.mockResolvedValue({});
+  h.history.mockResolvedValue([...records(), { revision: 2, actor: 'user', at: '2026-01-01T09:00:00Z', changes: [] }]);
+});
+afterEach(cleanup);
+
+describe('HistoryDrawer', () => {
+  it('lists newest first, loads a revision read-only and toggles diff', async () => {
+    const old = mk(2);
+    h.docAt.mockResolvedValue(old);
+    const onView = vi.fn();
+    render(<HistoryDrawer docType="graph" id="g1" current={mk(5)} onView={onView} onClose={() => {}} />);
+    const rows = await screen.findAllByRole('button', { name: /^Revision \d/ });
+    expect(rows.map((r) => r.getAttribute('aria-label'))).toEqual(['Revision 4', 'Revision 3', 'Revision 2']);
+    fireEvent.click(rows[2]);
+    await waitFor(() => expect(h.docAt).toHaveBeenCalledWith('graph', 'g1', 2));
+    expect(await screen.findByText('Viewing revision 2 — read-only')).toBeTruthy();
+    await waitFor(() => expect(onView).toHaveBeenLastCalledWith({ doc: old, diff: false }));
+    fireEvent.click(screen.getByLabelText('Diff'));
+    expect(onView).toHaveBeenLastCalledWith({ doc: old, diff: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to current' }));
+    expect(onView).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByText(/read-only/)).toBeNull();
+  });
+});
+
+describe('ChangesDrawer', () => {
+  it('shows a row per change, selects the element and marks seen', async () => {
+    h.seen.mockResolvedValue({});
+    const onSelect = vi.fn();
+    const onSeen = vi.fn();
+    render(<ChangesDrawer docType="graph" id="g1" revision={5} unseen={records()} doc={mk(5)} onSelect={onSelect} onSeen={onSeen} onClose={() => {}} />);
+    const rows = screen.getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText(/changed now/)).toBeTruthy();
+    fireEvent.click(within(rows[0]).getByRole('button'));
+    expect(onSelect).toHaveBeenCalledWith('Beta', 'node');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(onSeen).toHaveBeenCalled());
+    expect(h.seen).toHaveBeenCalledWith('graph', 'g1', 5);
+  });
+});
+
+const renderScreen = () => render(
+  <MemoryRouter initialEntries={['/project/p1/branch/feat%2Forders']}>
+    <Routes><Route path="/project/:projectId/branch/:branch" element={<GraphScreen />} /></Routes>
+  </MemoryRouter>,
+);
+
+describe('GraphScreen changes', () => {
+  it('highlights changed nodes, Mark seen calls api.seen and clears the badge; opening never marks seen', async () => {
+    h.graph.mockResolvedValueOnce(bundle(records())).mockResolvedValue(bundle([]));
+    h.seen.mockResolvedValue({});
+    const { container } = renderScreen();
+    const badge = await screen.findByRole('button', { name: '3 changes' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Class' }));
+    expect(h.seen).not.toHaveBeenCalled();
+    await waitFor(() => expect(container.querySelectorAll('.node-card.highlighted').length).toBe(2));
+    fireEvent.click(badge);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(h.seen).toHaveBeenCalledWith('graph', 'g1', 5));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /changes$/ })).toBeNull());
+    await waitFor(() => expect(container.querySelectorAll('.node-card.highlighted').length).toBe(0));
+  });
+
+  it('copies the implement prompt for the most recently updated chat, with a select for several', async () => {
+    h.graph.mockResolvedValue(bundle([]));
+    renderScreen();
+    const pick = await screen.findByLabelText('Chat for prompts');
+    await waitFor(() => expect((pick as HTMLSelectElement).value).toBe('c2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Implement' }));
+    await waitFor(() => expect(written).toEqual([
+      'Use Altum: implement the design graph for branch feat/orders (chat c2). Call graph_changes first to see my edits, then implement it and report progress with node_set_status.',
+    ]));
+    fireEvent.change(pick, { target: { value: 'c1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review my edits' }));
+    await waitFor(() => expect(written[1]).toContain('(chat c1)'));
+  });
+
+  it('history: viewing a past revision is read-only; back to current restores editing', async () => {
+    h.graph.mockResolvedValue(bundle([]));
+    const old = mk(2);
+    delete old.nodes.Beta; delete old.edges.e1;
+    old.nodes.Gone = { ...old.nodes.Alpha, id: 'Gone', name: 'Gone' };
+    h.docAt.mockResolvedValue(old);
+    const { container } = renderScreen();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Class' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    expect(await screen.findByText('Viewing revision 3 — read-only')).toBeTruthy();
+    await waitFor(() => expect(container.querySelectorAll('.node-card').length).toBe(2));
+    expect(screen.queryByRole('button', { name: 'Add node' })).toBeNull();
+    fireEvent.click(screen.getByLabelText('Diff'));
+    await waitFor(() => expect(container.querySelectorAll('.node-card.diff-added').length).toBe(1));
+    expect(container.querySelectorAll('.node-card.diff-removed').length).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Back to current' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add node' })).toBeTruthy());
+  });
+});
+
+describe('no-graph empty state', () => {
+  it('offers the design prompt for the latest chat on the branch', async () => {
+    h.projects.mockResolvedValue([{ ...entry(), graphs: [] }]);
+    h.chats.mockResolvedValue([
+      chat('c1', '2026-01-01T00:00:00Z'), chat('c2', '2026-01-02T00:00:00Z'),
+      { ...chat('c3', '2026-01-03T00:00:00Z'), branch: 'other' },
+    ]);
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy design prompt' }));
+    await waitFor(() => expect(written).toEqual(['Use Altum: design the change for branch feat/orders as a graph (chat c2) and explain it in words.']));
+  });
+});

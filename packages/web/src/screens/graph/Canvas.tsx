@@ -8,6 +8,7 @@ import type { ArchitectureMap, BranchGraph, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
 import { UNPLACED_ID, classView, systemView, type CanvasNode } from '../../model/canvas';
 import { autoLayout, collapsedIds, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
+import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
 import { collapseModel, toFlowEdge, viewKey, type ViewName } from './flow';
@@ -58,11 +59,15 @@ export interface CanvasProps {
   onOpen: (id: string) => void;
   /** Node ids to render with the `highlighted` class (changes drawer, Task 8). */
   highlightedIds?: ReadonlySet<string>;
+  /** Diff mode: element id → how it differs from the viewed revision. */
+  diffMarks?: ReadonlyMap<string, DiffMark>;
+  /** Historical / diff view: no layout writes (collapse, Tidy) and no editing. */
+  readOnly?: boolean;
   onError?: (message: string) => void;
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedIds, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const key = viewKey(view, scope);
   const [overrides, setOverrides] = useState<Record<string, SavedLayout>>({});
@@ -143,7 +148,7 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
         const frame = n.kind !== 'node';
         const size = sizeOf(n);
         const isCollapsed = collapsed.has(n.id);
-        const canCollapse = view === 'class' && n.id !== UNPLACED_ID && (frame || isCollapsed);
+        const canCollapse = !readOnly && view === 'class' && n.id !== UNPLACED_ID && (frame || isCollapsed);
         const drillable = n.id !== UNPLACED_ID && n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind);
         return {
           id: n.id, type: 'card',
@@ -158,12 +163,17 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
             ...(edit !== undefined && n.data.isBlock ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
             highlighted: highlightedIds?.has(n.id) ?? false,
+            ...(diffMarks?.has(n.id) ? { diff: diffMarks.get(n.id) } : {}),
           },
         };
       });
-  }, [merged, vis, collapsed, view, toggleCollapse, onOpen, highlightedIds, edit]);
+  }, [merged, vis, collapsed, view, readOnly, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
-  const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map(toFlowEdge)), [merged, vis.edges]);
+  const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map((e) => {
+    const mark = diffMarks?.get(e.id);
+    const extra = [mark !== undefined ? `edge-diff-${mark}` : '', highlightedIds?.has(e.id) ? 'edge-highlighted' : ''].filter(Boolean).join(' ');
+    return toFlowEdge(e, extra);
+  })), [merged, vis.edges, diffMarks, highlightedIds]);
 
   // While a new auto-layout is computing, keep showing the previous frame of this view instead of unmounting the
   // canvas (which would reset the viewport).
@@ -244,7 +254,7 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
   return (
     <div className="graph-canvas">
       <div className="canvas-tools">
-        <button type="button" onClick={() => { void tidy(); }}>Tidy</button>
+        {!readOnly && <button type="button" onClick={() => { void tidy(); }}>Tidy</button>}
       </div>
       <ReactFlow
         key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes}

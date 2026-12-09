@@ -1,12 +1,21 @@
 import { useState } from 'react';
 import { progress } from '@altum/core';
 import type { BranchGraph, Violation } from '@altum/core';
+import { implementPrompt, reviewPrompt } from '../../model/prompts';
+import { CopyButton } from '../../ui/CopyButton';
 
-export function Header({ graph, chatTitles, violations, online, busy, onToggleState }: {
+export interface PromptChat { id: string; title: string }
+
+export function Header({ graph, chatTitles, violations, online, busy, onToggleState, changeCount, onOpenChanges, onOpenHistory, promptChats }: {
   graph: BranchGraph; chatTitles: string[]; violations: Violation[]; online: boolean; busy: boolean;
   onToggleState: () => void;
+  changeCount: number; onOpenChanges: () => void; onOpenHistory: () => void;
+  /** Chats of this graph, most recently updated first. */
+  promptChats: PromptChat[];
 }) {
   const [showViolations, setShowViolations] = useState(false);
+  const [picked, setPicked] = useState<string | null>(null);
+  const chatId = promptChats.find((c) => c.id === picked)?.id ?? promptChats[0]?.id ?? null;
   const p = progress(graph);
   const pct = p.total === 0 ? 0 : Math.round((p.done / p.total) * 100);
   return (
@@ -24,6 +33,23 @@ export function Header({ graph, chatTitles, violations, online, busy, onToggleSt
           <button type="button" className="violations-toggle" aria-expanded={showViolations} onClick={() => setShowViolations((v) => !v)}>
             {violations.length} {violations.length === 1 ? 'violation' : 'violations'}
           </button>
+        )}
+        {changeCount > 0 && (
+          <button type="button" className="changes-badge" onClick={onOpenChanges}>
+            {changeCount} {changeCount === 1 ? 'change' : 'changes'}
+          </button>
+        )}
+        <button type="button" onClick={onOpenHistory}>History</button>
+        {chatId !== null && (
+          <span className="prompt-buttons">
+            {promptChats.length > 1 && (
+              <select aria-label="Chat for prompts" value={chatId} onChange={(e) => setPicked(e.target.value)}>
+                {promptChats.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+              </select>
+            )}
+            <CopyButton label="Implement" text={implementPrompt(graph.branch, chatId)} />
+            <CopyButton label="Review my edits" text={reviewPrompt(graph.branch, chatId)} />
+          </span>
         )}
         <button type="button" disabled={busy} onClick={onToggleState}>
           {graph.state === 'active' ? 'Archive' : 'Activate'}

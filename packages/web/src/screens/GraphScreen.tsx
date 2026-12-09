@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { CLASS_KINDS, SYSTEM_KINDS, type EdgeKind, type NodeKind, type Op } from '@altum/core';
+import { CLASS_KINDS, SYSTEM_KINDS, type BranchGraph, type EdgeKind, type NodeKind, type Op } from '@altum/core';
 import { api, type ChildMode, type Chat, type GraphBundle } from '../api';
+import { highlightedIds } from '../model/changes';
+import { diffDocs, diffMarks, withGhosts } from '../model/diff';
 import { newElementId } from '../model/ids';
 import { createMutations } from '../model/mutations';
 import { subscribe, useOnline } from '../live';
+import { designPrompt } from '../model/prompts';
 import { parseBranch } from '../routes';
+import { CopyButton } from '../ui/CopyButton';
 import { Empty } from '../ui/Empty';
 import { Toast } from '../ui/Toast';
 import { Breadcrumb } from './graph/Breadcrumb';
 import { AddNodeMenu } from './graph/AddNodeMenu';
+import { ChangesDrawer } from './graph/ChangesDrawer';
+import { HistoryDrawer, type PastView } from './graph/HistoryDrawer';
 import { Canvas, type CanvasEdit, type Selection } from './graph/Canvas';
 import { DeleteDialog } from './graph/DeleteDialog';
 import { EdgeKindPicker } from './graph/EdgeKindPicker';
 import { deletePlan, isTextTarget, isUndoKey } from './graph/edit';
 import { SidePanel } from './graph/SidePanel';
 import { scopeChain, type ViewName } from './graph/flow';
-import { Header } from './graph/Header';
+import { Header, type PromptChat } from './graph/Header';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -171,6 +177,33 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     [data, view, scope],
   );
 
+  // --- changes / history ---
+  const [drawer, setDrawer] = useState<'changes' | 'history' | null>(null);
+  const [past, setPast] = useState<PastView | null>(null);
+  const openDrawer = useCallback((d: 'changes' | 'history' | null) => { setDrawer(d); setPast(null); }, []);
+  const viewing = past !== null;
+  const unseen = data?.unseen;
+  const highlights = useMemo(() => highlightedIds(unseen ?? []), [unseen]);
+  const changeCount = useMemo(() => (unseen ?? []).reduce((n, r) => n + r.changes.length, 0), [unseen]);
+  const promptChats = useMemo<PromptChat[]>(() => {
+    const ids = data === null ? [] : data.graph.chatIds;
+    return ids
+      .map((id, i) => { const c = chats.find((x) => x.id === id); return { id, title: c?.title ?? id, at: c?.updatedAt ?? '', i }; })
+      .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.i - b.i))
+      .map(({ id, title }) => ({ id, title }));
+  }, [data, chats]);
+  const diff = useMemo(
+    () => (past !== null && past.diff && data !== null ? diffDocs(past.doc, data.graph) : null),
+    [past, data],
+  );
+  const marks = useMemo(() => (diff === null ? undefined : diffMarks(diff)), [diff]);
+  const shownGraph = useMemo<BranchGraph | null>(() => {
+    if (data === null) return null;
+    if (past === null) return data.graph;
+    if (diff !== null) return withGhosts(data.graph, past.doc, diff.removed);
+    return past.doc as BranchGraph;
+  }, [data, past, diff]);
+
   // --- editing ---
   const [selected, setSelected] = useState<Selection>(null);
   const [picker, setPicker] = useState<{ from: string; to: string } | null>(null);
@@ -223,7 +256,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const dialogOpen = picker !== null || adding !== null || deleting !== null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTextTarget(e.target) || dialogOpen) return;
+      if (isTextTarget(e.target) || dialogOpen || viewing) return;
       if (isUndoKey(e)) {
         e.preventDefault();
         void write(() => mutations.undo());
@@ -234,7 +267,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dialogOpen, selected, mutations, write, requestDelete]);
+  }, [dialogOpen, viewing, selected, mutations, write, requestDelete]);
 
   const edit = useMemo<CanvasEdit>(() => ({
     selected,
@@ -267,6 +300,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     return error === null ? <div className="graph-loading">Loading…</div> : <ErrorState text={error} />;
   }
   const { graph, map, violations } = data;
+  const shown = shownGraph ?? graph;
   const titles = graph.chatIds.map((id) => chats.find((c) => c.id === id)?.title).filter((t): t is string => t !== undefined);
 
   const toggleState = async () => {
@@ -283,11 +317,14 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
 
   return (
     <div className="graph-screen">
-      <Header graph={graph} chatTitles={titles} violations={violations} online={online} busy={busy} onToggleState={() => { void toggleState(); }} />
+      <Header graph={graph} chatTitles={titles} violations={violations} online={online} busy={busy} onToggleState={() => { void toggleState(); }}
+        changeCount={changeCount} onOpenChanges={() => openDrawer('changes')} onOpenHistory={() => openDrawer('history')}
+        promptChats={promptChats}
+      />
       {error !== null && <p className="error">Refresh failed: {error}</p>}
       <div className="graph-toolbar">
         <Link to="/" className="back-link">Chats</Link>
-        <button type="button" onClick={() => setAdding({ parentId: defaultParent })}>Add node</button>
+        {!viewing && <button type="button" onClick={() => setAdding({ parentId: defaultParent })}>Add node</button>}
         <div role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === 'system'} onClick={() => navigate(null)}>System</button>
           <button type="button" role="tab" aria-selected={view === 'class'} onClick={() => { setView('class'); setScope(null); }}>Class</button>
@@ -295,15 +332,28 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         {view === 'class' && scope !== null && <Breadcrumb chain={chain} onNavigate={navigate} />}
       </div>
       <div className="graph-body">
-        {Object.keys(graph.nodes).length === 0 ? (
-          <Empty message="The graph is empty. Ask the agent to design the change." />
+        {Object.keys(shown.nodes).length === 0 ? (
+          <Empty message={viewing ? 'This revision has no elements.' : 'The graph is empty. Ask the agent to design the change.'} />
         ) : (
           <Canvas
-            graph={graph} map={map} violations={violations} view={view} scope={scope}
-            onOpen={open} onError={onError} edit={edit}
+            graph={shown} map={map} violations={viewing ? [] : violations} view={view} scope={scope}
+            onOpen={open} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights })}
           />
         )}
-        {selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
+        {drawer === 'changes' && (
+          <ChangesDrawer
+            docType="graph" id={gid} revision={graph.revision} unseen={data.unseen} doc={graph}
+            onSelect={(id, target) => {
+              if (target === 'node' ? Object.hasOwn(graph.nodes, id) : Object.hasOwn(graph.edges, id)) setSelected({ kind: target, id });
+            }}
+            onSeen={() => { setDrawer(null); void reload(); }}
+            onClose={() => openDrawer(null)}
+          />
+        )}
+        {drawer === 'history' && (
+          <HistoryDrawer docType="graph" id={gid} current={graph} onView={setPast} onClose={() => openDrawer(null)} />
+        )}
+        {!viewing && selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
           <SidePanel
             node={graph.nodes[selected.id]} doc={graph} archMap={map} onApply={applyOps}
             onAddChild={() => setAdding({ parentId: selected.id })}
@@ -312,7 +362,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onClose={() => setSelected(null)}
           />
         )}
-        {selected !== null && selected.kind === 'edge' && Object.hasOwn(graph.edges, selected.id) && (
+        {!viewing && selected !== null && selected.kind === 'edge' && Object.hasOwn(graph.edges, selected.id) && (
           <SidePanel edge={graph.edges[selected.id]} doc={graph} onApply={applyOps} onDelete={requestDelete} onClose={() => setSelected(null)} />
         )}
       </div>
@@ -339,6 +389,23 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   );
 }
 
+/** Design prompt for the most recently updated chat on this branch (nothing when there is none). */
+function NoGraphPrompt({ projectId, branch }: { projectId: string; branch: string }) {
+  const [chatId, setChatId] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setChatId(null);
+    api.chats(projectId).then((all) => {
+      if (!live) return;
+      const mine = all.filter((c) => c.branch === branch).sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
+      setChatId(mine[0]?.id ?? null);
+    }, () => { /* optional */ });
+    return () => { live = false; };
+  }, [projectId, branch]);
+  if (chatId === null) return null;
+  return <CopyButton label="Copy design prompt" text={designPrompt(branch, chatId)} />;
+}
+
 export function GraphScreen() {
   const { projectId = '', branch: branchParam = '' } = useParams();
   const branch = parseBranch(branchParam);
@@ -349,6 +416,7 @@ export function GraphScreen() {
     return (
       <main className="graph-error">
         <Empty message="No graph for this branch yet." />
+        <NoGraphPrompt projectId={projectId} branch={branch} />
         <Link to="/">Back to chats</Link>
       </main>
     );
