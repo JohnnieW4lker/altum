@@ -108,6 +108,18 @@ describe('http', () => {
     expect((await post(`/api/graphs/${graphId}/state`, { state: 'archived' })).statusCode).toBe(200);
   });
 
+  it('map delete: 200 with revision, 400 on bad childMode', async () => {
+    const pid = (await ws.listProjects())[0]!.id;
+    await post(`/api/projects/${pid}/architecture/ops`, {
+      baseRevision: 0, ops: [{ op: 'addNode', node: { id: 'a', kind: 'module', name: 'A' } }],
+    });
+    const bad = await post(`/api/projects/${pid}/architecture/delete`, { baseRevision: 1, ids: ['a'], childMode: 'nope' });
+    expect(bad.statusCode).toBe(400);
+    const d = await post(`/api/projects/${pid}/architecture/delete`, { baseRevision: 1, ids: ['a'], childMode: 'cascade' });
+    expect(d.statusCode).toBe(200);
+    expect(d.json().revision).toBe(2);
+  });
+
   it('rejects foreign Host/Origin, allows local origins', async () => {
     expect((await app.inject({ url: '/api/health', headers: { host: 'evil.com' } })).statusCode).toBe(403);
     const o = await app.inject({ url: '/api/health', headers: { origin: 'https://evil.com' } });

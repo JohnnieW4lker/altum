@@ -31,6 +31,10 @@ export function registerRest(app: FastifyInstance, ws: Workspace, version: strin
     const b = parse(writeBodySchema, req.body);
     return ws.applyMap(p(req).pid, 'user', b.baseRevision, b.ops as Op[]);
   });
+  app.post('/api/projects/:pid/architecture/delete', (req) => {
+    const b = parse(deleteBodySchema, req.body);
+    return ws.deleteInMap(p(req).pid, 'user', b.baseRevision, b.ids, b.childMode);
+  });
   app.put('/api/projects/:pid/architecture/style', async (req, reply) => {
     await ws.setMapStyle(p(req).pid, 'user', parse(styleBodySchema, req.body));
     return noBody(reply);

@@ -65,19 +65,32 @@ export class Workspace {
 
   async listProjects(): Promise<(Project & {
     hasMap: boolean;
-    graphs: { id: string; branch: string; state: string; progress: { done: number; total: number }; branchExists: boolean }[];
+    mapUnseenByUser: number;
+    graphs: {
+      id: string; branch: string; state: string; title: string; revision: number; chatIds: string[];
+      unseenByUser: number; progress: { done: number; total: number }; branchExists: boolean;
+    }[];
   })[]> {
     const out = [];
     for (const p of await this.store.listProjects()) {
       const graphs = [];
       for (const g of await this.store.listGraphs(p.id)) {
         graphs.push({
-          id: g.id, branch: g.branch, state: g.state, progress: progress(g), branchExists: await branchExists(p.root, g.branch),
+          id: g.id, branch: g.branch, state: g.state, title: g.title, revision: g.revision, chatIds: g.chatIds,
+          unseenByUser: await this.unseenByUser(g), progress: progress(g), branchExists: await branchExists(p.root, g.branch),
         });
       }
-      out.push({ ...p, hasMap: await this.hasMap(p.id), graphs });
+      const { map } = await this.store.loadMap(p.id);
+      out.push({ ...p, hasMap: Object.keys(map.nodes).length > 0, mapUnseenByUser: await this.unseenByUser(map), graphs });
     }
     return out;
+  }
+
+  /** History records after the user's last-seen revision that were written by someone else. */
+  private async unseenByUser(doc: Doc): Promise<number> {
+    const since = doc.seen.user ?? 0;
+    if (doc.revision <= since) return 0;
+    return (await this.store.readHistory(doc, since)).filter((r) => r.actor !== 'user').length;
   }
 
   private async hasMap(projectId: string): Promise<boolean> {
@@ -154,10 +167,22 @@ export class Workspace {
   }
 
   async applyMap(projectId: string, actor: Actor, baseRevision: number, ops: Op[]): Promise<WriteResult> {
+    return this.writeMap(projectId, actor, baseRevision, () => ops);
+  }
+
+  async deleteInMap(
+    projectId: string, actor: Actor, baseRevision: number, ids: string[], childMode: 'cascade' | 'reparent',
+  ): Promise<WriteResult> {
+    return this.writeMap(projectId, actor, baseRevision, (map) => plan(() => planDelete(map, ids, childMode)));
+  }
+
+  private async writeMap(
+    projectId: string, actor: Actor, baseRevision: number, opsFor: (map: ArchitectureMap) => Op[],
+  ): Promise<WriteResult> {
     await this.store.requireProject(projectId);
     return this.mutex.run(lockKey('architecture', projectId), async () => {
       const { map } = await this.store.loadMap(projectId);
-      const res = await this.prepare(map, actor, baseRevision, ops);
+      const res = await this.prepare(map, actor, baseRevision, opsFor(map));
       await this.persist(res.doc, res.record);
       return { revision: res.doc.revision, warnings: res.warnings, violations: [] };
     });

@@ -343,6 +343,56 @@ describe('map', () => {
   });
 });
 
+describe('map delete & unseen counts', () => {
+  const seedMap = async (pid: string, childStatus: 'proposed' | 'done' = 'proposed') => {
+    await ws.applyMap(pid, 'user', 0, [
+      op.add({ id: 'domain', kind: 'module', name: 'Domain' }),
+      op.add({ id: 'orders', kind: 'module', name: 'Orders', parentId: 'domain', status: childStatus }),
+    ]);
+  };
+
+  it('deleteInMap cascade removes a proposed subtree', async () => {
+    const { chat } = await start();
+    await seedMap(chat.projectId);
+    const r = await ws.deleteInMap(chat.projectId, 'user', 1, ['domain'], 'cascade');
+    expect(r.revision).toBe(2);
+    expect((await ws.getMap(chat.projectId)).nodes).toEqual({});
+  });
+
+  it('deleteInMap marks a done child removed', async () => {
+    const { chat } = await start();
+    await seedMap(chat.projectId, 'done');
+    await ws.deleteInMap(chat.projectId, 'user', 1, ['domain'], 'cascade');
+    const m = await ws.getMap(chat.projectId);
+    expect(m.nodes.orders!.status).toBe('removed');
+  });
+
+  it('deleteInMap with a stale base and a conflicting change throws the conflict', async () => {
+    const { chat } = await start();
+    await seedMap(chat.projectId);
+    await ws.applyMap(chat.projectId, 'user', 1, [op.set('orders', { name: 'Orders2' })]);
+    const e = await reject(ws.deleteInMap(chat.projectId, 'user', 1, ['orders'], 'cascade'));
+    expect(e).toBeInstanceOf(UserError);
+    expect(e.message).toContain('Current revision is 2');
+  });
+
+  it('listProjects reports unseen counts and graph metadata', async () => {
+    const { chat, graph, actor } = await setup();
+    await ws.applyGraph(graph.id, actor, 0, [op.add({ id: 'a', kind: 'module', name: 'A' })]);
+    await ws.applyGraph(graph.id, actor, 1, [op.add({ id: 'b', kind: 'module', name: 'B' })]);
+    await ws.applyGraph(graph.id, 'user', 2, [op.add({ id: 'c', kind: 'module', name: 'C' })]);
+    await ws.applyMap(chat.projectId, actor, 0, [op.add({ id: 'api', kind: 'module', name: 'API' })]);
+    let [p] = await ws.listProjects();
+    expect(p!.mapUnseenByUser).toBe(1);
+    expect(p!.graphs[0]).toMatchObject({ title: 'Invoices', revision: 3, chatIds: [chat.id], unseenByUser: 2 });
+    await ws.markSeen('graph', graph.id, 'user', 3);
+    await ws.markSeen('architecture', chat.projectId, 'user', 1);
+    [p] = await ws.listProjects();
+    expect(p!.graphs[0]!.unseenByUser).toBe(0);
+    expect(p!.mapUnseenByUser).toBe(0);
+  });
+});
+
 describe('events', () => {
   it('doc.changed once per successful write with correct revision', async () => {
     const { graph, actor } = await setup();
