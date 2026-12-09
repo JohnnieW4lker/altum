@@ -57,6 +57,17 @@ test('agent edits appear live, a UI edit reaches graph_changes', async ({ page }
     const changes = await call(client, 'graph_changes', { chatId, sinceRevision: 2 });
     expect(changes).toContain('updated node order (name: OrderEntity)');
     expect(changes).toContain('OrderEntity');
+
+    // The agent describes a flow; step badges and the Flow picker appear without a reload.
+    await call(client, 'graph_apply', {
+      chatId, baseRevision: 3,
+      ops: [
+        { op: 'addEdge', edge: { id: 'step1', kind: 'flow', from: 'order', to: 'line', flow: 'Place order', label: 'add line' } },
+        { op: 'addEdge', edge: { id: 'step2', kind: 'flow', from: 'line', to: 'order', flow: 'Place order', label: 'confirm', after: 'step1' } },
+      ],
+    });
+    await expect(page.locator('.react-flow__node [aria-label^="step"]').first()).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Flow' }).locator('option', { hasText: 'Place order' })).toHaveCount(1);
   } finally {
     await client.close();
   }

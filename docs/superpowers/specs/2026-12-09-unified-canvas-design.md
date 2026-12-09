@@ -48,6 +48,8 @@ parent go to the existing "Unplaced" frame.
 - Arrows into a closed box end at the box. Several arrows between the same two
   visible boxes merge into one labelled with kind and count
   ("depends-on ×4"); a merged arrow is marked violating if any member is.
+- When the graph has any flow steps, arrows show the flows instead of relations
+  (see `2026-12-10-flows-design.md`).
 - Open/closed state and positions are saved per graph under one layout key
   (`canvas`). Old `system` / `class:*` layouts are ignored.
 
