@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, type Chat, type GraphBundle } from '../api';
+import { CLASS_KINDS, SYSTEM_KINDS, type EdgeKind, type NodeKind, type Op } from '@altum/core';
+import { api, type ChildMode, type Chat, type GraphBundle } from '../api';
+import { newElementId } from '../model/ids';
+import { createMutations } from '../model/mutations';
 import { subscribe, useOnline } from '../live';
 import { parseBranch } from '../routes';
 import { Empty } from '../ui/Empty';
 import { Toast } from '../ui/Toast';
 import { Breadcrumb } from './graph/Breadcrumb';
-import { Canvas } from './graph/Canvas';
+import { AddNodeMenu } from './graph/AddNodeMenu';
+import { Canvas, type CanvasEdit, type Selection } from './graph/Canvas';
+import { DeleteDialog } from './graph/DeleteDialog';
+import { EdgeKindPicker } from './graph/EdgeKindPicker';
+import { deletePlan, isTextTarget, isUndoKey } from './graph/edit';
+import { SidePanel } from './graph/SidePanel';
 import { scopeChain, type ViewName } from './graph/flow';
 import { Header } from './graph/Header';
 
@@ -163,6 +171,98 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     [data, view, scope],
   );
 
+  // --- editing ---
+  const [selected, setSelected] = useState<Selection>(null);
+  const [picker, setPicker] = useState<{ from: string; to: string } | null>(null);
+  const [adding, setAdding] = useState<{ parentId: string | null } | null>(null);
+  const [deleting, setDeleting] = useState<{ id: string } | null>(null);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  const mutations = useMemo(
+    () => createMutations(
+      { docType: 'graph', id: gid },
+      () => dataRef.current?.graph.revision ?? 0,
+      (m) => { setToast(m); void reloadRef.current(); },
+    ),
+    [gid],
+  );
+
+  /** Run a write, refresh the doc, and report whether it was applied (conflicts are toasted by the mutations layer). */
+  const write = useCallback(async (run: () => Promise<unknown>): Promise<boolean> => {
+    try {
+      const r = await run();
+      if (r === null) return false; // conflict: the mutations layer already toasted and reloaded
+      await reloadRef.current();
+      return true;
+    } catch (e) {
+      setToast(message(e));
+      return false;
+    }
+  }, []);
+  const applyOps = useCallback((ops: Op[]) => write(() => mutations.apply(ops)), [write, mutations]);
+
+  const defaultParent = view === 'class' ? scope : null;
+  const requestDelete = useCallback(() => {
+    const d = dataRef.current;
+    if (selected === null || d === null) return;
+    if (selected.kind === 'edge') {
+      setSelected(null);
+      void applyOps([{ op: 'removeEdge', id: selected.id }]);
+      return;
+    }
+    if (!Object.hasOwn(d.graph.nodes, selected.id)) return;
+    if (deletePlan(d.graph, selected.id).needsDialog) setDeleting({ id: selected.id });
+    else {
+      setSelected(null);
+      void write(() => mutations.remove([selected.id], 'cascade'));
+    }
+  }, [selected, applyOps, write, mutations]);
+
+  const dialogOpen = picker !== null || adding !== null || deleting !== null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTextTarget(e.target) || dialogOpen) return;
+      if (isUndoKey(e)) {
+        e.preventDefault();
+        void write(() => mutations.undo());
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) {
+        e.preventDefault();
+        requestDelete();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialogOpen, selected, mutations, write, requestDelete]);
+
+  const edit = useMemo<CanvasEdit>(() => ({
+    selected,
+    onSelect: setSelected,
+    onReparent: (id, parentId) => applyOps([{ op: 'updateNode', id, set: { parentId } }]),
+    onConnect: (from, to) => setPicker({ from, to }),
+    onAddChild: (id) => setAdding({ parentId: id }),
+    onAddAt: (parentId) => setAdding({ parentId: parentId ?? defaultParent }),
+  }), [selected, applyOps, defaultParent]);
+
+  const submitAdd = async (parentId: string | null, kind: NodeKind, name: string) => {
+    if (data === null) return;
+    const id = newElementId(name, new Set(Object.keys(data.graph.nodes)));
+    setAdding(null);
+    const ok = await applyOps([{ op: 'addNode', node: { id, kind, name, ...(parentId !== null ? { parentId } : {}) } }]);
+    if (ok) setSelected({ kind: 'node', id });
+  };
+  const submitEdge = async (from: string, to: string, kind: EdgeKind) => {
+    setPicker(null);
+    await applyOps([{ op: 'addEdge', edge: { from, to, kind } }]);
+  };
+  const submitDelete = async (id: string, mode: ChildMode) => {
+    setDeleting(null);
+    setSelected(null);
+    await write(() => mutations.remove([id], mode));
+  };
+  const promote = async (id: string) => { await write(() => api.promote(gid, [id])); };
+
   if (data === null) {
     return error === null ? <div className="graph-loading">Loading…</div> : <ErrorState text={error} />;
   }
@@ -187,18 +287,51 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
       {error !== null && <p className="error">Refresh failed: {error}</p>}
       <div className="graph-toolbar">
         <Link to="/" className="back-link">Chats</Link>
+        <button type="button" onClick={() => setAdding({ parentId: defaultParent })}>Add node</button>
         <div role="tablist" aria-label="View">
           <button type="button" role="tab" aria-selected={view === 'system'} onClick={() => navigate(null)}>System</button>
           <button type="button" role="tab" aria-selected={view === 'class'} onClick={() => { setView('class'); setScope(null); }}>Class</button>
         </div>
         {view === 'class' && scope !== null && <Breadcrumb chain={chain} onNavigate={navigate} />}
       </div>
-      {Object.keys(graph.nodes).length === 0 ? (
-        <Empty message="The graph is empty. Ask the agent to design the change." />
-      ) : (
-        <Canvas
-          graph={graph} map={map} violations={violations} view={view} scope={scope}
-          onOpen={open} onError={onError}
+      <div className="graph-body">
+        {Object.keys(graph.nodes).length === 0 ? (
+          <Empty message="The graph is empty. Ask the agent to design the change." />
+        ) : (
+          <Canvas
+            graph={graph} map={map} violations={violations} view={view} scope={scope}
+            onOpen={open} onError={onError} edit={edit}
+          />
+        )}
+        {selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
+          <SidePanel
+            node={graph.nodes[selected.id]} doc={graph} archMap={map} onApply={applyOps}
+            onAddChild={() => setAdding({ parentId: selected.id })}
+            onDelete={requestDelete}
+            onPromote={() => { void promote(selected.id); }}
+            onClose={() => setSelected(null)}
+          />
+        )}
+        {selected !== null && selected.kind === 'edge' && Object.hasOwn(graph.edges, selected.id) && (
+          <SidePanel edge={graph.edges[selected.id]} doc={graph} onApply={applyOps} onDelete={requestDelete} onClose={() => setSelected(null)} />
+        )}
+      </div>
+      {picker !== null && (
+        <EdgeKindPicker from={picker.from} to={picker.to} onPick={(k) => { void submitEdge(picker.from, picker.to, k); }} onCancel={() => setPicker(null)} />
+      )}
+      {adding !== null && (
+        <AddNodeMenu
+          kinds={['block', ...SYSTEM_KINDS, ...CLASS_KINDS]}
+          defaultKind={adding.parentId !== null && !adding.parentId.startsWith('arch:') ? 'class' : 'block'}
+          {...(adding.parentId !== null ? { parentLabel: Object.hasOwn(graph.nodes, adding.parentId) ? graph.nodes[adding.parentId].name : adding.parentId } : {})}
+          onSubmit={(kind, name) => { void submitAdd(adding.parentId, kind, name); }}
+          onCancel={() => setAdding(null)}
+        />
+      )}
+      {deleting !== null && Object.hasOwn(graph.nodes, deleting.id) && (
+        <DeleteDialog
+          name={graph.nodes[deleting.id].name} childCount={deletePlan(graph, deleting.id).childCount}
+          onChoose={(mode) => { void submitDelete(deleting.id, mode); }} onCancel={() => setDeleting(null)}
         />
       )}
       {toast !== null && <Toast message={toast} kind="error" onClose={closeToast} />}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider,
-  type Node, type NodeProps,
+  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  type Connection, type Edge, type Node, type NodeProps, type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { ArchitectureMap, BranchGraph, Violation } from '@altum/core';
@@ -9,6 +9,7 @@ import { api, type Positions } from '../../api';
 import { UNPLACED_ID, classView, systemView, type CanvasNode } from '../../model/canvas';
 import { autoLayout, collapsedIds, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
+import { reparentTarget } from './edit';
 import { collapseModel, toFlowEdge, viewKey, type ViewName } from './flow';
 
 const LEAF = { width: 200, height: 72 };
@@ -37,6 +38,20 @@ function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   return d;
 }
 
+export type Selection = { kind: 'node' | 'edge'; id: string } | null;
+
+/** Editing hooks; when absent the canvas is read-only. */
+export interface CanvasEdit {
+  selected: Selection;
+  onSelect: (sel: Selection) => void;
+  /** Resolves true when the write succeeded. */
+  onReparent: (id: string, parentId: string) => Promise<boolean>;
+  onConnect: (from: string, to: string) => void;
+  onAddChild: (id: string) => void;
+  /** Context menu: `parentId` is the frame under the click, or undefined for the default scope. */
+  onAddAt: (parentId: string | undefined) => void;
+}
+
 export interface CanvasProps {
   graph: BranchGraph; map: ArchitectureMap; violations: Violation[];
   view: ViewName; scope: string | null;
@@ -44,9 +59,11 @@ export interface CanvasProps {
   /** Node ids to render with the `highlighted` class (changes drawer, Task 8). */
   highlightedIds?: ReadonlySet<string>;
   onError?: (message: string) => void;
+  edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedIds, onError }: CanvasProps) {
+function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedIds, onError, edit }: CanvasProps) {
+  const rf = useReactFlow();
   const key = viewKey(view, scope);
   const [overrides, setOverrides] = useState<Record<string, SavedLayout>>({});
   // A fresh fetch carries the persisted layout, so local optimistic entries are obsolete.
@@ -133,17 +150,18 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
           position: { x: b.x, y: b.y },
           ...(n.parentId !== undefined && byId.has(n.parentId) ? { parentId: n.parentId } : {}),
           width: b.width ?? size.width, height: b.height ?? size.height,
-          draggable: false, // dragging + persisting positions arrives with editing (Task 7)
+          draggable: edit !== undefined && n.id !== UNPLACED_ID,
           data: {
             ...n.data, frame, collapsed: isCollapsed,
             ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0 } : {}),
             ...(canCollapse ? { onToggleCollapse: () => toggleCollapse(n.id) } : {}),
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
+            ...(edit !== undefined && n.data.isBlock ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
             highlighted: highlightedIds?.has(n.id) ?? false,
           },
         };
       });
-  }, [merged, vis, collapsed, view, toggleCollapse, onOpen, highlightedIds]);
+  }, [merged, vis, collapsed, view, toggleCollapse, onOpen, highlightedIds, edit]);
 
   const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map(toFlowEdge)), [merged, vis.edges]);
 
@@ -152,7 +170,76 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
   const last = useRef<{ key: string; nodes: Node<FlowData>[]; edges: ReturnType<typeof toFlowEdge>[] }>({ key, nodes: [], edges: [] });
   if (builtNodes !== null && builtEdges !== null) last.current = { key, nodes: builtNodes, edges: builtEdges };
   else if (last.current.key !== key) last.current = { key, nodes: [], edges: [] };
-  const { nodes: flowNodes, edges: flowEdges } = last.current;
+  const { nodes: builtFlowNodes, edges: flowEdges } = last.current;
+
+  // Controlled React Flow: live drag positions are kept here until the persisted layout (or a reload) replaces them.
+  const [dragPos, setDragPos] = useState<Record<string, { x: number; y: number }>>({});
+  useEffect(() => { setDragPos({}); }, [builtFlowNodes]);
+  const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
+  const flowNodes = useMemo<Node<FlowData>[]>(
+    () => builtFlowNodes.map((n) => ({
+      ...n,
+      ...(Object.hasOwn(dragPos, n.id) ? { position: dragPos[n.id] } : {}),
+      selected: n.id === selectedId,
+    })),
+    [builtFlowNodes, dragPos, selectedId],
+  );
+  const onNodesChange = useCallback<OnNodesChange<Node<FlowData>>>((changes) => {
+    const moves = changes.getByType('position').filter((c) => c.position !== undefined);
+    if (moves.length === 0) return;
+    setDragPos((p) => {
+      const next = { ...p };
+      for (const m of moves) next[m.id] = m.position!;
+      return next;
+    });
+  }, []);
+
+  const onNodeDragStop = useCallback(async (_: unknown, node: Node) => {
+    if (edit === undefined || node.id === UNPLACED_ID) return;
+    const id = node.id;
+    const entry = (pos: { x: number; y: number }) => ({ x: pos.x, y: pos.y, ...(collapsed.has(id) ? { collapsed: true } : {}) });
+    const current = Object.hasOwn(graph.nodes, id) ? graph.nodes[id].parentId : null;
+    const target = Object.hasOwn(graph.nodes, id)
+      ? reparentTarget(id, rf.getIntersectingNodes(node).map((n) => n.id), visRef.current.nodes, current)
+      : null;
+    if (target === null) {
+      const e = entry(node.position);
+      persist({ [id]: e }, { [id]: e });
+      return;
+    }
+    const abs = rf.getInternalNode(id)?.internals.positionAbsolute ?? node.position;
+    const parentAbs = rf.getInternalNode(target)?.internals.positionAbsolute ?? { x: 0, y: 0 };
+    const rel = { x: Math.round(abs.x - parentAbs.x), y: Math.round(abs.y - parentAbs.y) };
+    const ok = await edit.onReparent(id, target);
+    if (ok) {
+      const e = entry(rel);
+      persist({ [id]: e }, { [id]: e });
+    } else {
+      setDragPos((p) => { const { [id]: _drop, ...rest } = p; return rest; });
+    }
+  }, [edit, graph.nodes, rf, collapsed, persist]);
+
+  const onConnect = useCallback((c: Connection) => {
+    if (edit === undefined || c.source === c.target || c.source === UNPLACED_ID || c.target === UNPLACED_ID) return;
+    edit.onConnect(c.source, c.target);
+  }, [edit]);
+  const onNodeClick = useCallback((_: unknown, n: Node) => {
+    edit?.onSelect(Object.hasOwn(graph.nodes, n.id) ? { kind: 'node', id: n.id } : null);
+  }, [edit, graph.nodes]);
+  const onEdgeClick = useCallback((_: unknown, e: Edge) => {
+    edit?.onSelect(Object.hasOwn(graph.edges, e.id) ? { kind: 'edge', id: e.id } : null);
+  }, [edit, graph.edges]);
+  const onNodeContextMenu = useCallback((ev: React.MouseEvent, n: Node) => {
+    if (edit === undefined) return;
+    ev.preventDefault();
+    const cn = visRef.current.nodes.find((x) => x.id === n.id);
+    edit.onAddAt(cn !== undefined && n.id !== UNPLACED_ID && (cn.kind === 'frame' || cn.data.isBlock) ? n.id : undefined);
+  }, [edit]);
+  const onPaneContextMenu = useCallback((ev: MouseEvent | React.MouseEvent) => {
+    if (edit === undefined) return;
+    ev.preventDefault();
+    edit.onAddAt(undefined);
+  }, [edit]);
 
   return (
     <div className="graph-canvas">
@@ -161,8 +248,13 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
       </div>
       <ReactFlow
         key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes}
-        nodesDraggable={false} nodesConnectable={false}
-        zoomOnDoubleClick={false} fitView minZoom={0.1}
+        nodesDraggable={edit !== undefined} nodesConnectable={edit !== undefined}
+        deleteKeyCode={null} zoomOnDoubleClick={false} fitView minZoom={0.1}
+        onNodesChange={onNodesChange}
+        onNodeDragStop={(e, n) => { void onNodeDragStop(e, n); }}
+        onConnect={onConnect} onNodeClick={onNodeClick} onEdgeClick={onEdgeClick}
+        onPaneClick={() => edit?.onSelect(null)}
+        onNodeContextMenu={onNodeContextMenu} onPaneContextMenu={onPaneContextMenu}
       >
         <Background />
         <Controls showInteractive={false} />

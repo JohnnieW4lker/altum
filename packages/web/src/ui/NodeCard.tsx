@@ -9,6 +9,8 @@ export type NodeCardData = CanvasNode['data'] & {
   hiddenCount?: number;
   onToggleCollapse?: () => void;
   onOpen?: () => void;
+  /** Editing: shows a button that adds a child under this block. */
+  onAddChild?: () => void;
 };
 
 export function NodeCard({ data, highlighted = false }: { data: NodeCardData; highlighted?: boolean }) {
@@ -29,6 +31,14 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
         )}
         {data.isBlock && !data.frame && !data.collapsed && (
           <button type="button" className="node-card-expand nodrag nopan" aria-label={`Open ${data.name}`} onClick={data.onOpen}>+</button>
+        )}
+        {data.onAddChild !== undefined && (
+          <button
+            type="button" className="node-card-add nodrag nopan" aria-label={`Add child to ${data.name}`}
+            onClick={(e) => { e.stopPropagation(); data.onAddChild?.(); }}
+          >
+            ＋
+          </button>
         )}
         {data.onToggleCollapse !== undefined && (
           <button
