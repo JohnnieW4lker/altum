@@ -271,7 +271,10 @@ export function registerTools(server: McpServer, ws: Workspace): void {
   tool('graph_apply',
     "Edit this branch's graph with a batch of ops - the main design tool; one call per coherent change. Node kinds: "
     + 'system, container, layer, module, external, class, interface, abstract-class, enum, trait, function, block. '
-    + 'Edge kinds: depends-on, calls, implements, extends, creates, publishes, subscribes, reads, writes. Statuses: '
+    + 'Edge kinds: depends-on, calls, implements, extends, creates, publishes, subscribes, reads, writes, flow. '
+    + 'A flow is the ordered path a change implements: add kind "flow" edges between its main classes with flow (flow name), '
+    + "label (the step's action), after (id of the previous step; omit for the first) and when (condition, on forks). "
+    + 'Steps are numbered automatically. Statuses: '
     + 'proposed, approved, in-progress, done, missing, removed, existing. Place nodes into the architecture map with '
     + 'parentId "arch:<mapNodeId>" or nest them under a graph node id. Returns the new revision, warnings and rule violations.',
     { chatId, baseRevision, ops },

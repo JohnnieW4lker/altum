@@ -83,6 +83,21 @@ describe('http', () => {
     expect(opSchema.safeParse({ op: 'addEdge', edge: { from: 'a', to: 'arch:b', kind: 'calls' } }).success).toBe(true);
   });
 
+  it('flow step fields accepted on addEdge; flow/after/when clearable', () => {
+    expect(opSchema.safeParse({ op: 'addEdge', edge: { from: 'a', to: 'b', kind: 'flow', flow: 'Checkout', label: 'pay', after: 's1', when: 'ok' } }).success).toBe(true);
+    expect(opSchema.safeParse({ op: 'updateEdge', id: 'e', set: { when: null, after: null, flow: null, kind: 'calls' } }).success).toBe(true);
+    expect(opSchema.safeParse({ op: 'updateEdge', id: 'e', set: { bogus: 1 } }).success).toBe(false);
+  });
+
+  it('when on a calls edge -> 400 with core message', async () => {
+    await post(`/api/graphs/${graphId}/ops`, { baseRevision: 0, ops: [
+      { op: 'addNode', node: { id: 'a', kind: 'class', name: 'A' } }, { op: 'addNode', node: { id: 'b', kind: 'class', name: 'B' } },
+    ] });
+    const r = await post(`/api/graphs/${graphId}/ops`, { baseRevision: 1, ops: [{ op: 'addEdge', edge: { from: 'a', to: 'b', kind: 'calls', when: 'x' } }] });
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error).toContain('only allowed on flow edges');
+  });
+
   it('stale same-field write -> 400 with conflict text', async () => {
     await post(`/api/graphs/${graphId}/ops`, addA);
     const upd = (name: string) => ({ baseRevision: 1, ops: [{ op: 'updateNode', id: 'a', set: { name } }] });

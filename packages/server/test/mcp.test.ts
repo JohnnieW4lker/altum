@@ -98,6 +98,22 @@ describe('mcp', () => {
     expect(out).toContain('Rule violations:');
   });
 
+  it('graph_apply accepts flow steps and rejects flow fields on non-flow edges', async () => {
+    const chatId = await designed();
+    const ok = await call('graph_apply', { chatId, baseRevision: 1, ops: [
+      op.edge({ id: 's1', from: 'invoice', to: 'repo', kind: 'flow', flow: 'Billing', label: 'save' }),
+      op.edge({ id: 's2', from: 'repo', to: 'invoice', kind: 'flow', flow: 'Billing', label: 'ack', after: 's1', when: 'saved' }),
+    ] });
+    expect(ok.isError).toBe(false);
+    const clr = await call('graph_apply', { chatId, baseRevision: 2, ops: [{ op: 'updateEdge', id: 's2', set: { when: null } }] });
+    expect(clr.isError).toBe(false);
+    const bad = await call('graph_apply', { chatId, baseRevision: 3, ops: [
+      op.edge({ id: 'e9', from: 'invoice', to: 'repo', kind: 'calls', when: 'x' }),
+    ] });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain('only allowed on flow edges');
+  });
+
   it('architecture tools need exactly one of chatId / projectPath; projectPath works alone', async () => {
     const chatId = await startChat();
     expect(await call('architecture_get', {})).toEqual({ text: 'Pass chatId or projectPath.', isError: true });

@@ -24,8 +24,9 @@ const design = (chatId: string) => `Design this branch's change in Altum (chatId
 5. Blocks before classes: use a block where the internals are not clear yet; add classes/interfaces only where the design is clear.
 6. Include nodes with status "existing" only where the change touches existing code.
 7. Keep nodes at responsibility granularity: one node per responsibility, not per method or file.
-8. Write with graph_apply, one call per coherent change; fix the rule violations it reports or explain them to the user.
-9. Show the user the result (graph_render_text) and ask them to review it in the Altum UI before implementing.`;
+8. Describe every flow this branch implements as kind "flow" edges between the main classes: set flow (name), label each step with its action, use after (id of the previous step) for order and when for forks. Keep relation edges (depends-on, calls...) for helper classes.
+9. Write with graph_apply, one call per coherent change; fix the rule violations it reports or explain them to the user.
+10. Show the user the result (graph_render_text) and ask them to review it in the Altum UI before implementing.`;
 
 const implement = (chatId: string) => `Implement this branch's design from Altum (chatId ${chatId}).
 1. Call graph_changes since your last revision and graph_get; list the user's edits back to them before coding.
