@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, effectiveStatus,
   type ArchitectureMap, type BranchGraph, type ChangeRecord, type Details, type GEdge, type GNode, type Op,
@@ -45,13 +45,19 @@ function TextField({ label, value, multiline = false, commit }: {
   }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = draft ?? value;
+  const inflight = useRef(false);
   const run = async () => {
-    if (draft === null) return;
+    if (draft === null || inflight.current) return;
     if (draft === value) { setDraft(null); setFailed(false); return; }
     if (committed && !failed) return;
-    const ok = await commit(draft);
-    setFailed(!ok);
-    setCommitted(ok);
+    inflight.current = true;
+    try {
+      const ok = await commit(draft);
+      setFailed(!ok);
+      setCommitted(ok);
+    } finally {
+      inflight.current = false;
+    }
   };
   const edit = (text: string) => { setDraft(text); setFailed(false); setCommitted(false); };
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -151,7 +157,11 @@ function DetailsEditor({ details, onCommit }: { details: Details | undefined; on
   });
   const [rows, setRows] = useState(init);
   const sig = JSON.stringify(details ?? null);
-  useEffect(() => { setRows(init()); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [dirty, setDirty] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const inflight = useRef(false);
+  // A reload replaces the rows only when the user has nothing unsaved.
+  useEffect(() => { if (!dirty && !failed) setRows(init()); }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const build = (r: typeof rows): Details | null => {
     const out: Details = {};
@@ -167,22 +177,31 @@ function DetailsEditor({ details, onCommit }: { details: Details | undefined; on
   };
   const commit = (r: typeof rows) => {
     const next = build(r);
-    if (JSON.stringify(next) === JSON.stringify(details ?? null)) return;
-    void onCommit(next);
+    if (JSON.stringify(next) === JSON.stringify(details ?? null)) { setDirty(false); setFailed(false); return; }
+    if (inflight.current) return;
+    inflight.current = true;
+    onCommit(next).then(
+      (ok) => { setFailed(!ok); setDirty(!ok); },
+      () => { setFailed(true); },
+    ).finally(() => { inflight.current = false; });
   };
-  const setResp = (i: number, v: string) => setRows((r) => ({ ...r, responsibilities: r.responsibilities.map((x, j) => (j === i ? v : x)) }));
+  const setResp = (i: number, v: string) => { setDirty(true); setRows((r) => ({ ...r, responsibilities: r.responsibilities.map((x, j) => (j === i ? v : x)) })); };
   const setCell = (key: 'methods' | 'fields', i: number, col: string, v: string) =>
-    setRows((r) => ({ ...r, [key]: r[key].map((x, j) => (j === i ? { ...x, [col]: v } : x)) }));
+    { setDirty(true); setRows((r) => ({ ...r, [key]: r[key].map((x, j) => (j === i ? { ...x, [col]: v } : x)) })); };
   const remove = (key: keyof typeof rows, i: number) => {
     const next = { ...rows, [key]: (rows[key] as unknown[]).filter((_, j) => j !== i) } as typeof rows;
+    setDirty(true);
     setRows(next);
     commit(next);
   };
   const blurCommit = () => commit(rows);
 
   return (
-    <details className="sp-details">
-      <summary>Details</summary>
+    <details
+      className="sp-details"
+      onKeyDown={(e) => { if (e.key === 'Escape') { setRows(init()); setDirty(false); setFailed(false); } }}
+    >
+      <summary>Details{failed && <span className="not-saved"> not saved</span>}</summary>
       <fieldset>
         <legend>Responsibilities</legend>
         {rows.responsibilities.map((r, i) => (

@@ -79,17 +79,46 @@ describe('createMutations', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('a failed undo keeps the entry and reports the conflict', async () => {
-    const record: ChangeRecord = { revision: 8, actor: 'user', at: 'x', changes: [] };
+  it('a definitively rejected undo (400) pops its entry so the next undo reaches the older write', async () => {
+    const rec = (revision: number): ChangeRecord => ({ revision, actor: 'user', at: 'x', changes: [] });
     fetchMock
       .mockResolvedValueOnce(ok(8))
-      .mockResolvedValueOnce(json(200, [record]))
-      .mockResolvedValueOnce(json(400, { error: 'cannot undo' }));
+      .mockResolvedValueOnce(ok(9))
+      .mockResolvedValueOnce(json(200, [rec(9)]))
+      .mockResolvedValueOnce(json(400, { error: 'cannot undo' }))
+      .mockResolvedValueOnce(json(200, [rec(8)]))
+      .mockResolvedValueOnce(ok(10));
+    const onConflict = vi.fn();
+    const m = createMutations({ docType: 'graph', id: 'g1' }, () => 7, onConflict);
+    await m.apply(ops);
+    await m.apply(ops);
+    await m.undo();
+    expect(onConflict).toHaveBeenCalledWith('cannot undo');
+    expect(m.canUndo()).toBe(true);
+    await m.undo();
+    expect(calls()[4].url).toBe('/api/graph/g1/history?since=7');
+    expect(m.canUndo()).toBe(false);
+  });
+
+  it('a record missing from history is reported and popped', async () => {
+    fetchMock.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(json(200, []));
     const onConflict = vi.fn();
     const m = createMutations({ docType: 'graph', id: 'g1' }, () => 7, onConflict);
     await m.apply(ops);
     await m.undo();
-    expect(onConflict).toHaveBeenCalledWith('cannot undo');
+    expect(onConflict).toHaveBeenCalledTimes(1);
+    expect(m.canUndo()).toBe(false);
+  });
+
+  it('a transient undo failure (5xx) keeps the entry', async () => {
+    const record: ChangeRecord = { revision: 8, actor: 'user', at: 'x', changes: [] };
+    fetchMock
+      .mockResolvedValueOnce(ok(8))
+      .mockResolvedValueOnce(json(200, [record]))
+      .mockResolvedValueOnce(json(500, { error: 'boom' }));
+    const m = createMutations({ docType: 'graph', id: 'g1' }, () => 7, vi.fn());
+    await m.apply(ops);
+    await expect(m.undo()).rejects.toThrow('boom');
     expect(m.canUndo()).toBe(true);
   });
 

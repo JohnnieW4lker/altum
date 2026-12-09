@@ -151,6 +151,34 @@ describe('SidePanel node', () => {
     await waitFor(() => expect(screen.queryByText('not saved')).toBeNull());
   });
 
+  it('Enter then an immediate blur while the request is pending sends once', async () => {
+    let resolve!: (v: unknown) => void;
+    const onApply = vi.fn().mockReturnValue(new Promise((r) => { resolve = r; }));
+    render(<SidePanel node={gateway} doc={graph} archMap={map} onApply={onApply} />);
+    const name = screen.getByLabelText('Name');
+    await userEvent.type(name, 'X{Enter}');
+    fireEvent.blur(name);
+    expect(onApply).toHaveBeenCalledTimes(1);
+    resolve(undefined);
+  });
+
+  it('details: a failed commit keeps the rows, marks not saved, survives a reload; Escape reverts', async () => {
+    const onApply = vi.fn().mockRejectedValue(new Error('conflict'));
+    const { rerender } = render(<SidePanel node={gateway} doc={graph} archMap={map} onApply={onApply} />);
+    await userEvent.click(screen.getByText('Details'));
+    await userEvent.click(screen.getByRole('button', { name: 'Add responsibility' }));
+    const row = screen.getByLabelText('Responsibility 1') as HTMLInputElement;
+    await userEvent.type(row, 'Mine');
+    await userEvent.tab();
+    expect(await screen.findByText('not saved')).toBeTruthy();
+    rerender(<SidePanel node={{ ...gateway, details: { responsibilities: ['Theirs'] } }} doc={{ ...graph, revision: 5 }} archMap={map} onApply={onApply} />);
+    expect((screen.getByLabelText('Responsibility 1') as HTMLInputElement).value).toBe('Mine');
+    expect(screen.getByText('not saved')).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('Responsibility 1'), { key: 'Escape' });
+    expect(screen.queryByText('not saved')).toBeNull();
+    expect((screen.getByLabelText('Responsibility 1') as HTMLInputElement).value).toBe('Theirs');
+  });
+
   it('shows provenance and history of this element only, newest first', async () => {
     panel({ node: { ...gateway, createdBy: 'user', updatedBy: 'agent:claude-code:abc', updatedRev: 3 } });
     expect(screen.getByText('rev 3')).toBeTruthy();

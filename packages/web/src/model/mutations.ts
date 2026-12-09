@@ -49,14 +49,19 @@ export function createMutations(
       try {
         const records = await api.history(target.docType, target.id, rev - 1);
         const record = records.find((r) => r.revision === rev);
-        if (record === undefined) { onConflict(`Cannot undo: revision ${rev} is no longer in the history`); return; }
+        if (record === undefined) {
+          stack.pop(); // definitive: this write can never be undone, don't block older ones
+          onConflict(`Cannot undo: revision ${rev} is no longer in the history`);
+          return;
+        }
         inverse = invertRecord(record);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 400) { onConflict(e.message); return; }
-        throw e;
+        if (e instanceof ApiError && e.status === 400) { stack.pop(); onConflict(e.message); return; }
+        throw e; // transient (network / 5xx): keep the entry for a retry
       }
-      const res = await write(sendOps(inverse), false);
-      if (res !== null) stack.pop();
+      // `write` resolves null on a definitive 400 (already reported); either way the entry is spent. Transient errors throw.
+      await write(sendOps(inverse), false);
+      stack.pop();
     },
     canUndo: () => stack.length > 0,
   };
