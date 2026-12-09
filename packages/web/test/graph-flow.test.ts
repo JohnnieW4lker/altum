@@ -206,11 +206,13 @@ describe('collapseModel in flow mode', () => {
 describe('toFlowEdge flow styling', () => {
   it('a step arrow is thick and carries its colour in a CSS variable, never an inline stroke', () => {
     const f = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#e5484d', flow: 'x', stepNumbers: ['1'] }), 'edge-highlighted');
-    expect(f.style).toMatchObject({ '--flow-color': '#e5484d', strokeWidth: 2.5 });
+    expect(f.style).toMatchObject({ '--flow-color': '#e5484d' });
     expect(f.style).not.toHaveProperty('stroke');
+    expect(f.style).not.toHaveProperty('strokeWidth'); // width is in CSS so highlight/diff rules can widen it
     expect(f.type).toBe('floating');
     expect(f.labelShowBg).toBe(true);
-    expect(f.labelBgStyle).toMatchObject({ stroke: '#e5484d' });
+    // the pill takes the mark colour when the arrow is marked (CSS sets --mark), else the flow colour
+    expect(f.labelBgStyle).toMatchObject({ stroke: 'var(--mark, #e5484d)' });
     expect(f.markerEnd).toMatchObject({ color: '#e5484d' });
     expect(f.className).toContain('edge-step');
   });
@@ -219,6 +221,29 @@ describe('toFlowEdge flow styling', () => {
     expect(f.style).toMatchObject({ strokeWidth: 1, strokeDasharray: '2 4' });
     expect(f.markerEnd).toBeUndefined();
     expect(f.className).toContain('edge-helper');
+  });
+  it('no step arrow (plain, removed, violating) carries an inline stroke width', () => {
+    for (const x of [{}, { status: 'removed' as const }, { violating: true }]) {
+      expect(toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', ...x })).style ?? {}).not.toHaveProperty('strokeWidth');
+    }
+  });
+  it('a removed helper line stays grey, thin and dotted, and is faded', () => {
+    const f = toFlowEdge(e({ id: 'h', from: 'a', to: 'b', variant: 'helper', kinds: [], status: 'removed' }), 'edge-diff-removed');
+    expect(f.style).toMatchObject({ stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4', opacity: 0.5 });
+    expect(f.className).toContain('edge-helper');
+    expect(f.className).toContain('edge-removed');
+    expect(f.markerEnd).toBeUndefined();
+  });
+  it('step width lives in CSS; marked steps are wider, glow and recolour the label pill', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.edge-step \.react-flow__edge-path\s*\{[^}]*stroke-width:\s*2\.5/);
+    for (const m of ['edge-highlighted', 'edge-diff-added', 'edge-diff-changed']) {
+      const rule = new RegExp(`\\.edge-step\\.${m} \\.react-flow__edge-path[^{]*\\{([^}]*)\\}`).exec(css);
+      expect(rule, m).not.toBeNull();
+      expect(rule![1]).toMatch(/stroke-width:\s*[4-9]/);
+      expect(rule![1]).toMatch(/drop-shadow/);
+      expect(css).toMatch(new RegExp(`\\.${m}[^{]*\\{[^}]*--mark:`));
+    }
   });
   it('violating and removed still apply to a step arrow', () => {
     const v = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', violating: true }));
@@ -233,7 +258,7 @@ describe('merged step arrow without a colour', () => {
   it('keeps edge-step and the CSS stroke has a grey fallback', () => {
     const f = toFlowEdge(e({ id: 'agg:step:a->b', from: 'a', to: 'b', variant: 'step', stepNumbers: ['1', '2'] }));
     expect(f.className).toContain('edge-step');
-    expect(f.style).not.toHaveProperty('--flow-color');
+    expect(f.style ?? {}).not.toHaveProperty('--flow-color');
     const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
     expect(css).toMatch(/\.edge-step \.react-flow__edge-path\s*\{[^}]*var\(--flow-color,\s*#8a8f98\)/);
   });

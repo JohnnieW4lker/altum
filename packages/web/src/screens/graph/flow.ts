@@ -28,12 +28,13 @@ export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: nu
     step ? 'edge-step' : '', helper ? 'edge-helper' : '', e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass,
   ].filter(Boolean).join(' ');
   const color = step && e.color !== undefined ? e.color : undefined;
+  // Step width is in CSS (`.edge-step`) so highlight and diff rules can widen it. A removed helper keeps its look, faded.
+  const helperStyle = { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4' };
   const style = e.violating
-    ? { stroke: '#e5484d', strokeDasharray: '6 4', ...(step ? { strokeWidth: 2.5 } : {}) }
+    ? { stroke: '#e5484d', strokeDasharray: '6 4' }
     : removed
-      ? { strokeDasharray: '2 3', opacity: 0.5, ...(step ? { strokeWidth: 2.5 } : {}) }
-      : step ? { strokeWidth: 2.5 }
-        : helper ? { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4' } : undefined;
+      ? (helper ? { ...helperStyle, opacity: 0.5 } : { strokeDasharray: '2 3', opacity: 0.5 })
+      : helper ? helperStyle : undefined;
   const withVar: CSSProperties | undefined = step && color !== undefined ? { ...(style ?? {}), ['--flow-color' as string]: color } : style;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
@@ -43,7 +44,8 @@ export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: nu
     ...(withVar !== undefined ? { style: withVar } : {}),
     ...(step ? {
       labelShowBg: true, labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 8,
-      labelBgStyle: { fill: '#16181d', stroke: color ?? '#8a8f98', strokeWidth: 1.5 },
+      // --mark / --mark-fill / --mark-width are set by the highlight and diff classes (styles.css).
+      labelBgStyle: { fill: 'var(--mark-fill, #16181d)', stroke: `var(--mark, ${color ?? '#8a8f98'})`, strokeWidth: 'var(--mark-width, 1.5)' },
       labelStyle: { fill: '#fff', ...(removed ? { textDecoration: 'line-through' } : {}) },
     } : removed ? { labelStyle: { textDecoration: 'line-through' } } : {}),
   };

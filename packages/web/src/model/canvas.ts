@@ -47,8 +47,11 @@ export interface CanvasModel {
   flows: string[];
 }
 
-/** Arrow colours per flow (index of the flow name among all sorted flow names, modulo length); readable on the dark canvas. */
-export const FLOW_COLORS: string[] = ['#4cc38a', '#f5a623', '#52a9ff', '#e879f9', '#f87171', '#2dd4bf', '#facc15', '#a78bfa'];
+/**
+ * Arrow colours per flow (index of the flow name among all sorted flow names, modulo length); readable on the dark
+ * canvas and far from the mark colours (diff-added green, highlight/changed cyan, violating/removed red).
+ */
+export const FLOW_COLORS: string[] = ['#facc15', '#a78bfa', '#f472b6', '#6366f1', '#fdba74', '#e2e8f0'];
 
 /** Step numbers in number order: depth (leading digits) first, then the branch letters. */
 export function compareStepNumbers(a: string, b: string): number {

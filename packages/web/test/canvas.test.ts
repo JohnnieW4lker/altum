@@ -238,6 +238,12 @@ describe('canvasView flow mode', () => {
     expect(all.edges.find((e) => e.id === 'z1')!.color).toBe(FLOW_COLORS[0]);
     expect(all.edges.find((e) => e.id === 's1')!.color).toBe(FLOW_COLORS[1]);
     expect(FLOW_COLORS.length).toBeGreaterThanOrEqual(6);
+    // no flow colour may read as a mark: diff-added green, highlight/changed cyan, violating/removed red
+    const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const dist = (a: string, b: string) => Math.hypot(...rgb(a).map((v, i) => v - rgb(b)[i]));
+    for (const c of FLOW_COLORS) for (const m of ['#2a9d5c', '#22d3ee', '#e5484d']) expect(dist(c, m), `${c} vs ${m}`).toBeGreaterThan(100);
+    // and flows stay distinguishable from each other
+    for (const a of FLOW_COLORS) for (const b of FLOW_COLORS) if (a !== b) expect(dist(a, b), `${a} vs ${b}`).toBeGreaterThan(70);
     const one = canvasView(g, m, [], { flow: 'checkout' });
     expect(one.edges.find((e) => e.id === 's1')!.color).toBe(FLOW_COLORS[1]);
   });
