@@ -92,13 +92,15 @@ export interface CanvasProps {
   highlightedIds?: ReadonlySet<string>;
   /** Diff mode: element id → how it differs from the viewed revision. */
   diffMarks?: ReadonlyMap<string, DiffMark>;
+  /** Diff mode: the viewed revision; removed (ghost) steps take their number from it and never renumber live ones. */
+  diffBase?: Doc;
   /** Historical / diff view: no layout writes and no editing; open/close works in memory only (no Tidy, no drag). */
   readOnly?: boolean;
   onError?: (message: string) => void;
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
@@ -110,9 +112,13 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     () => ({ ...(Object.hasOwn(graph.layout, key) ? graph.layout[key] : {}), ...(overrides[key] ?? {}) }),
     [graph.layout, overrides, key],
   );
+  const ghosts = useMemo(() => (readOnly && diffBase !== undefined && diffMarks !== undefined
+    ? { ids: new Set([...diffMarks].flatMap(([id, m]) => (m === 'removed' ? [id] : []))), old: diffBase }
+    : undefined), [readOnly, diffBase, diffMarks]);
   const model = useMemo(
-    () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {}) : canvasView(graph, map, violations, { flow })),
-    [graph, map, violations, touchedBy, flow],
+    () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {})
+      : canvasView(graph, map, violations, { flow, ...(ghosts !== undefined ? { ghosts } : {}) })),
+    [graph, map, violations, touchedBy, flow, ghosts],
   );
   // The past view has no unseen set; its diff marks play that role so a ghost is never hidden in a closed box.
   const changed = useMemo<ReadonlySet<string>>(

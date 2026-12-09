@@ -257,7 +257,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow}
             onOpen={setFocus} onError={onError}
-            {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : {
+            {...(viewing ? { readOnly: true, ...(marks !== undefined && ed.past !== null ? { diffMarks: marks, diffBase: ed.past.doc } : {}) } : {
               edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef,
               onRenameFlow: (name: string) => setFlowDialog({ mode: 'rename', name }),
               onDeleteFlow: (name: string) => setFlowDialog({ mode: 'delete', name }),

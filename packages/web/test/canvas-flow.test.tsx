@@ -54,3 +54,23 @@ describe('relations → flows flip (Ruling Q)', () => {
     expect(h.layout).not.toHaveBeenCalled();
   });
 });
+
+describe('diff view numbering (wiring)', () => {
+  it('Canvas numbers live steps without the ghosts when given the viewed revision', async () => {
+    const ns = nodes;
+    const old = mkGraph(ns, [
+      { id: 's1', from: 'Order', to: 'Stripe', kind: 'flow', flow: 'pay' },
+      { id: 's2', from: 'Stripe', to: 'Mailer', kind: 'flow', flow: 'pay', after: 's1' },
+      { id: 's3', from: 'Mailer', to: 'Order', kind: 'flow', flow: 'pay', after: 's2' },
+    ]);
+    const live = mkGraph(ns, [
+      { id: 's1', from: 'Order', to: 'Stripe', kind: 'flow', flow: 'pay' },
+      { id: 's3', from: 'Mailer', to: 'Order', kind: 'flow', flow: 'pay', after: 's1' },
+    ]);
+    const shown = { ...live, id: 'g1', edges: { ...live.edges, s2: old.edges.s2 } };
+    render(<Canvas {...props} graph={shown} readOnly diffMarks={new Map([['s2', 'removed' as const]])} diffBase={old} />);
+    // Mailer touches live s3 (2) and the ghost s2 (old number 2): never "2a"/"2b"
+    expect((await screen.findByLabelText('step 2', { selector: '.node-card-badge' })).textContent).toBe('2');
+    expect(screen.queryByText(/2a|2b/)).toBeNull();
+  });
+});

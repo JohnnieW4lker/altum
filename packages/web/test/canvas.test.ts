@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Violation } from '@altum/core';
 import { mkGraph, mkMap } from '../../core/test/helpers';
+import { withGhosts } from '../src/model/diff';
 import { FLOW_COLORS, canvasView, defaultOpen, mapView } from '../src/model/canvas';
 import { edgeLabel } from '../src/screens/graph/flow';
 
@@ -231,6 +232,29 @@ describe('canvasView flow mode', () => {
     expect(hc.memberIds).toEqual(['r1', 'r2']);
     expect(hc.violating).toBe(true);
     expect(edgeLabel(hc)).toBe('');
+  });
+
+  it('diff view: ghost (removed) steps never renumber live steps; a ghost keeps its old number', () => {
+    const ns = [{ id: 'A', kind: 'class' as const, name: 'A' }, { id: 'B', kind: 'class' as const, name: 'B' }, { id: 'C', kind: 'class' as const, name: 'C' }];
+    const old = mkGraph(ns, [
+      { id: 's1', from: 'A', to: 'B', kind: 'flow', flow: 'f' },
+      { id: 's2', from: 'B', to: 'C', kind: 'flow', flow: 'f', after: 's1' },
+      { id: 's3', from: 'C', to: 'A', kind: 'flow', flow: 'f', after: 's2' },
+    ]);
+    const live = mkGraph(ns, [
+      { id: 's1', from: 'A', to: 'B', kind: 'flow', flow: 'f' },
+      { id: 's3', from: 'C', to: 'A', kind: 'flow', flow: 'f', after: 's1' },
+    ]);
+    const shown = withGhosts(live, old, new Set(['s2']));
+    const v = canvasView(shown, mkMap([]), [], { ghosts: { ids: new Set(['s2']), old } });
+    const num = (id: string) => v.edges.find((x) => x.id === id)!.stepNumbers;
+    expect(num('s1')).toEqual(['1']);
+    expect(num('s3')).toEqual(['2']); // live numbering, not 2b next to the ghost
+    expect(num('s2')).toEqual(['2']); // the ghost's number in the viewed revision
+    // a ghost unknown to the old doc's flows gets no number
+    const bare = canvasView(shown, mkMap([]), [], { ghosts: { ids: new Set(['s2']), old: live } });
+    expect(bare.edges.find((x) => x.id === 's2')!.stepNumbers).toEqual([]);
+    expect(bare.edges.find((x) => x.id === 's3')!.stepNumbers).toEqual(['2']);
   });
 
   it('colours per flow from the sorted flow names', () => {

@@ -1,6 +1,6 @@
 import { CLASS_KINDS, archAncestors, flowSteps, isFlowEdge } from '@altum/core';
 import type {
-  ArchitectureMap, BranchGraph, EdgeKind, GNode, NodeKind, Status, Violation,
+  ArchitectureMap, BranchGraph, Doc, EdgeKind, GNode, NodeKind, Status, Violation,
 } from '@altum/core';
 
 export type CanvasNodeKind = 'frame' | 'node' | 'unplaced';
@@ -159,7 +159,13 @@ function graphRollups(graph: BranchGraph, kids: Map<string, GNode[]>): Map<strin
 
 /** One nested model: map frames → graph nodes (system, block, class) under their nearest graph ancestor. */
 export function canvasView(
-  graph: BranchGraph, map: ArchitectureMap, violations: Violation[], opts: { flow?: string | null } = {},
+  graph: BranchGraph, map: ArchitectureMap, violations: Violation[],
+  opts: {
+    flow?: string | null;
+    /** Diff view: `graph` carries removed elements as ghosts (`ids`); live steps are numbered without them and a ghost
+     *  step gets its number in the viewed revision `old` (none when `old` has no number for it). */
+    ghosts?: { ids: ReadonlySet<string>; old: Doc };
+  } = {},
 ): CanvasModel {
   const touched = new Set<string>();
   const nodes: CanvasNode[] = [];
@@ -241,7 +247,7 @@ export function canvasView(
 
   const violatingIds = new Set(violations.map((v) => v.edgeId));
   const onCanvas = new Set(nodes.map((n) => n.id));
-  const flows = flowSteps(graph);
+  const flows = opts.ghosts !== undefined ? stepsWithGhosts(graph, opts.ghosts) : flowSteps(graph);
   if (flows.length === 0) {
     const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId)
       .filter((e) => onCanvas.has(e.from) && onCanvas.has(e.to))
@@ -252,6 +258,25 @@ export function canvasView(
     return { nodes, edges, mode: 'relations', flows: [] };
   }
   return flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null);
+}
+
+/**
+ * Flow steps of a diff view: live steps numbered from the doc without its ghosts (a removed step never shifts the
+ * numbers of the current ones), ghost steps with their number in the old doc, or '' (no number) when it has none.
+ */
+function stepsWithGhosts(graph: BranchGraph, ghosts: { ids: ReadonlySet<string>; old: Doc }): ReturnType<typeof flowSteps> {
+  const liveEdges = Object.fromEntries(Object.entries(graph.edges).filter(([id]) => !ghosts.ids.has(id)));
+  const live = flowSteps({ ...graph, edges: liveEdges });
+  const oldNumber = new Map(flowSteps(ghosts.old).flatMap((f) => f.steps.map((st) => [st.edge.id, st] as const)));
+  const byName = new Map(live.map((f) => [f.name, { name: f.name, steps: [...f.steps] }]));
+  for (const e of Object.values(graph.edges).sort(byId)) {
+    if (!ghosts.ids.has(e.id) || !isFlowEdge(e) || typeof e.flow !== 'string' || e.flow === '') continue;
+    const was = oldNumber.get(e.id);
+    const f = byName.get(e.flow) ?? { name: e.flow, steps: [] };
+    byName.set(e.flow, f);
+    f.steps.push({ edge: e, number: was?.number ?? '', depth: was?.depth ?? 0 });
+  }
+  return [...byName.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 /**
@@ -274,11 +299,11 @@ function flowMode(
     const color = FLOW_COLORS[names.indexOf(f.name) % FLOW_COLORS.length];
     for (const { edge: e, number } of f.steps) {
       if (!onCanvas.has(e.from) || !onCanvas.has(e.to)) continue;
-      touch(e.from, number);
-      touch(e.to, number);
+      const nums = number === '' ? [] : [number]; // '' = a diff ghost without a number
+      for (const num of nums) { touch(e.from, num); touch(e.to, num); }
       edges.push({
         id: e.id, from: e.from, to: e.to, kinds: ['flow'], count: 1, status: e.status, violating: violatingIds.has(e.id),
-        variant: 'step', flow: f.name, color, stepNumbers: [number],
+        variant: 'step', flow: f.name, color, stepNumbers: nums,
         ...(e.label !== undefined ? { label: e.label } : {}), ...(e.when !== undefined ? { when: e.when } : {}),
       });
     }
