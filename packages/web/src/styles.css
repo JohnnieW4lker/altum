@@ -60,12 +60,12 @@ html, body, #root { height: 100%; margin: 0; }
 .canvas-tools { position: absolute; top: 8px; right: 8px; z-index: 5; }
 
 /* node cards */
-.node-card { box-sizing: border-box; width: 100%; height: 100%; padding: 6px 8px; border: 1.5px solid #8a8f98; border-radius: 6px; background: Canvas; color: CanvasText; font-size: 12px; overflow: hidden; }
+.node-card { box-sizing: border-box; width: 100%; height: 100%; padding: 6px 8px; border: 2.5px solid #8a8f98; border-radius: 6px; background: Canvas; color: CanvasText; font-size: 12px; overflow: hidden; }
 .node-card.frame { background: color-mix(in srgb, currentColor 4%, transparent); }
 .node-card.block { border-style: dashed; }
 .node-card.dimmed { opacity: 0.45; }
 /* Unseen-change ring and diff 'changed' use cyan so they never read as a status colour (in-progress is amber). */
-.node-card.highlighted { box-shadow: 0 0 0 3px #22d3ee; }
+.node-card.highlighted { box-shadow: 0 0 0 3px #111, 0 0 0 6px #22d3ee; } /* dark gap keeps the status border readable */
 .node-card.removed { opacity: 0.6; }
 .node-card.status-proposed { border-color: #8a8f98; }
 .node-card.status-approved { border-color: #3b82f6; }
@@ -122,8 +122,8 @@ html, body, #root { height: 100%; margin: 0; }
 .read-only-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 8px; margin-bottom: 8px; background: color-mix(in srgb, #f5a623 25%, transparent); border-radius: 4px; }
 .changes-badge { font: inherit; }
 .prompt-buttons { display: inline-flex; align-items: center; gap: 6px; }
-.node-card.diff-added { box-shadow: 0 0 0 3px #2a9d5c; }
-.node-card.diff-changed { box-shadow: 0 0 0 3px #22d3ee; }
+.node-card.diff-added { box-shadow: 0 0 0 3px #111, 0 0 0 6px #2a9d5c; }
+.node-card.diff-changed { box-shadow: 0 0 0 3px #111, 0 0 0 6px #22d3ee; }
 .node-card.diff-removed { box-shadow: 0 0 0 3px #e5484d; opacity: 0.55; border-style: dashed; }
 .react-flow__edge.edge-highlighted .react-flow__edge-path { stroke: #22d3ee; stroke-width: 3; }
 .react-flow__edge.edge-diff-added .react-flow__edge-path { stroke: #2a9d5c; stroke-width: 3; }
