@@ -190,7 +190,7 @@ function MapScreenBody({ pid, data, error, reload }: { pid: string; data: MapBun
         )}
       </div>
       {picker !== null && (
-        <EdgeKindPicker from={picker.from} to={picker.to} onPick={(k) => { void submitEdge(picker.from, picker.to, k); }} onCancel={() => setPicker(null)} />
+        <EdgeKindPicker from={picker.from} to={picker.to} onPick={(e) => { void submitEdge(picker.from, picker.to, e); }} onCancel={() => setPicker(null)} />
       )}
       {adding !== null && (
         <AddNodeMenu

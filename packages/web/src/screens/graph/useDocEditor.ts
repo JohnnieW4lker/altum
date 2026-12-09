@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeRecord, Doc, DocType, EdgeKind, NodeKind, Op } from '@altum/core';
+import { isFlowEdge, removeStepOps, type ChangeRecord, type Doc, type DocType, type EdgeInput, type NodeKind, type Op } from '@altum/core';
 import type { ChildMode } from '../../api';
 import { highlightedIds } from '../../model/changes';
 import { diffDocs, diffMarks, withGhosts, type DiffMark } from '../../model/diff';
@@ -92,7 +92,9 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     if (selected === null || d === null) return;
     if (selected.kind === 'edge') {
       setSelected(null);
-      void write(() => mutations.remove([selected.id], 'cascade'));
+      // A flow step: re-link its followers to its own `after` in the same write (one undo entry).
+      if (Object.hasOwn(d.edges, selected.id) && isFlowEdge(d.edges[selected.id])) void applyOps(removeStepOps(d, selected.id));
+      else void write(() => mutations.remove([selected.id], 'cascade'));
       return;
     }
     if (!Object.hasOwn(d.nodes, selected.id)) return;
@@ -142,9 +144,9 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     });
     if (ok) setSelected({ kind: 'node', id });
   };
-  const submitEdge = async (from: string, to: string, kind: EdgeKind) => {
+  const submitEdge = async (from: string, to: string, edge: Omit<EdgeInput, 'from' | 'to'>) => {
     setPicker(null);
-    await applyOps([{ op: 'addEdge', edge: { from, to, kind } }]);
+    await applyOps([{ op: 'addEdge', edge: { from, to, ...edge } }]);
   };
   const submitDelete = async (id: string, mode: ChildMode) => {
     setDeleting(null);

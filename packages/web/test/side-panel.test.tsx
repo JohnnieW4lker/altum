@@ -287,3 +287,93 @@ describe('SidePanel edge', () => {
     expect(onDelete).toHaveBeenCalled();
   });
 });
+
+describe('SidePanel flow step', () => {
+  const fg = mkGraph(
+    [
+      { id: 'A', kind: 'class', name: 'A' }, { id: 'B', kind: 'class', name: 'B' },
+      { id: 'C', kind: 'class', name: 'C' }, { id: 'D', kind: 'class', name: 'D' },
+    ],
+    [
+      { id: 's1', from: 'A', to: 'B', kind: 'flow', flow: 'checkout', label: 'place' },
+      { id: 's2', from: 'B', to: 'C', kind: 'flow', flow: 'checkout', label: 'charge', after: 's1' },
+      { id: 's3', from: 'C', to: 'D', kind: 'flow', flow: 'checkout', label: 'mail', after: 's2', when: 'paid' },
+      { id: 'r1', from: 'B', to: 'D', kind: 'depends-on' },
+    ],
+  );
+  const apply = () => vi.fn().mockResolvedValue(undefined);
+
+  it('edits flow, condition and "Follows" (other steps by number, or none)', async () => {
+    const onApply = apply();
+    render(<SidePanel edge={fg.edges.s2} doc={fg} onApply={onApply} />);
+    expect(screen.getByLabelText('Flow')).toHaveProperty('value', 'checkout');
+    const follows = screen.getByLabelText('Follows') as HTMLSelectElement;
+    // itself and its own followers are not offered
+    expect([...follows.options].map((o) => o.text)).toEqual(['(none, first step)', '1 place']);
+    expect(follows.value).toBe('s1');
+    await userEvent.selectOptions(follows, '');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's2', set: { after: null } }]);
+    const cond = screen.getByLabelText('Condition');
+    await userEvent.type(cond, 'card ok{Enter}');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's2', set: { when: 'card ok' } }]);
+    cleanup();
+    render(<SidePanel edge={fg.edges.s3} doc={fg} onApply={onApply} />);
+    const cond3 = screen.getByLabelText('Condition');
+    await userEvent.clear(cond3);
+    await userEvent.type(cond3, '{Enter}');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's3', set: { when: null } }]);
+  });
+
+  it('moving a step to another flow re-links its followers in the same write', async () => {
+    const onApply = apply();
+    render(<SidePanel edge={fg.edges.s2} doc={fg} onApply={onApply} />);
+    const flow = screen.getByLabelText('Flow');
+    await userEvent.clear(flow);
+    await userEvent.type(flow, 'refund{Enter}');
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: 'updateEdge', id: 's3', set: { after: 's1' } },
+      { op: 'updateEdge', id: 's2', set: { flow: 'refund', after: null } },
+    ]);
+  });
+
+  it('changing a step to a relation kind re-links followers and clears the flow fields in one write (Ruling M)', async () => {
+    const onApply = apply();
+    render(<SidePanel edge={fg.edges.s2} doc={fg} onApply={onApply} />);
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'calls');
+    expect(onApply).toHaveBeenCalledTimes(1);
+    expect(onApply).toHaveBeenLastCalledWith([
+      { op: 'updateEdge', id: 's3', set: { after: 's1' } },
+      { op: 'updateEdge', id: 's2', set: { kind: 'calls', flow: null, after: null, when: null } },
+    ]);
+  });
+
+  it('changing a relation to a flow step uses the picked flow (else the first flow) and the next step position', async () => {
+    const onApply = apply();
+    const { unmount } = render(<SidePanel edge={fg.edges.r1} doc={fg} flow="refund" onApply={onApply} />);
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'flow');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 'r1', set: { kind: 'flow', flow: 'refund' } }]);
+    unmount();
+    render(<SidePanel edge={fg.edges.r1} doc={fg} onApply={onApply} />);
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'flow');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 'r1', set: { kind: 'flow', flow: 'checkout', after: 's1' } }]);
+  });
+
+  it('a graph without flows defaults a converted relation to "Main flow"; a map offers no flow kind', async () => {
+    const onApply = apply();
+    render(<SidePanel edge={graph.edges.e1} doc={graph} onApply={onApply} />);
+    await userEvent.selectOptions(screen.getByLabelText('Kind'), 'flow');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 'e1', set: { kind: 'flow', flow: 'Main flow' } }]);
+    cleanup();
+    const m = mkMap([{ id: 'a', kind: 'module', name: 'A' }, { id: 'b', kind: 'module', name: 'B' }], [{ id: 'm1', from: 'a', to: 'b', kind: 'depends-on' }]);
+    render(<SidePanel edge={m.edges.m1} doc={m} onApply={onApply} />);
+    expect([...(screen.getByLabelText('Kind') as HTMLSelectElement).options].map((o) => o.value)).not.toContain('flow');
+  });
+
+  it('relation edges show no flow fields', () => {
+    render(<SidePanel edge={fg.edges.r1} doc={fg} onApply={vi.fn()} />);
+    expect(screen.queryByLabelText('Flow')).toBeNull();
+    expect(screen.queryByLabelText('Follows')).toBeNull();
+    expect(screen.queryByLabelText('Condition')).toBeNull();
+  });
+});

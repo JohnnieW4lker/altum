@@ -19,9 +19,21 @@ vi.mock('../src/api', async (orig) => ({
   },
 }));
 vi.mock('../src/live', () => ({ subscribe: () => () => {}, useOnline: () => true }));
+// Drag-connect cannot be driven in jsdom: capture React Flow's onConnect and call it directly.
+const rf = vi.hoisted(() => ({ onConnect: null as null | ((c: { source: string; target: string; sourceHandle: null; targetHandle: null }) => void) }));
+vi.mock('@xyflow/react', async (orig) => {
+  const real = await orig<typeof import('@xyflow/react')>();
+  const { createElement } = await import('react');
+  const ReactFlow = (props: Parameters<typeof real.ReactFlow>[0]) => {
+    rf.onConnect = (props.onConnect ?? null) as typeof rf.onConnect;
+    return createElement(real.ReactFlow, props);
+  };
+  return { ...real, ReactFlow };
+});
 
 import { ApiError } from '../src/api';
 import { GraphScreen } from '../src/screens/GraphScreen';
+import { Canvas } from '../src/screens/graph/Canvas';
 
 const bundle = (rev = 5): GraphBundle => {
   const graph = mkGraph(
@@ -269,5 +281,134 @@ describe('graph editing', () => {
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     await waitFor(() => expect(h.graphOps).toHaveBeenCalledTimes(2));
     expect(h.graphOps).toHaveBeenLastCalledWith('g1', 6, [{ op: 'updateNode', id: 'mod', set: { name: 'Billing' } }]);
+  });
+});
+
+describe('designing flows', () => {
+  const flowBundle = (rev = 5): GraphBundle => {
+    const b = bundle(rev);
+    for (const id of ['Order', 'Stripe', 'Mailer']) b.graph.nodes[id] = { ...b.graph.nodes.Gateway, id, name: id, kind: 'class', parentId: null };
+    const base = { status: 'proposed' as const, createdBy: 'user' as const, updatedBy: 'user' as const, updatedRev: 1 };
+    b.graph.edges = {
+      s1: { ...base, id: 's1', from: 'Order', to: 'Stripe', kind: 'flow', flow: 'checkout', label: 'charge' },
+      s2: { ...base, id: 's2', from: 'Stripe', to: 'Mailer', kind: 'flow', flow: 'checkout', label: 'notify', after: 's1' },
+      s3: { ...base, id: 's3', from: 'Mailer', to: 'Order', kind: 'flow', flow: 'refund', label: 'refund' },
+      r1: { ...base, id: 'r1', from: 'Order', to: 'Mailer', kind: 'depends-on' },
+    };
+    return b;
+  };
+  const connect = async (source: string, target: string) => {
+    await waitFor(() => expect(rf.onConnect).not.toBeNull());
+    act(() => rf.onConnect!({ source, target, sourceHandle: null, targetHandle: null }));
+    return screen.findByRole('dialog', { name: 'New edge' });
+  };
+  const flowPicker = () => screen.findByRole('combobox', { name: 'Flow' });
+
+  beforeEach(() => { h.graph.mockResolvedValue(flowBundle()); h.graphOps.mockResolvedValue(ok(6)); });
+
+  it('connecting two classes defaults to a Flow step in the picked flow and sets after to the next position', async () => {
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'refund');
+    const dlg = await connect('Order', 'Stripe');
+    expect(within(dlg).getByLabelText('Edge kind')).toHaveProperty('value', 'flow');
+    expect(within(dlg).getByLabelText('Flow')).toHaveProperty('value', 'refund');
+    await userEvent.type(within(dlg).getByLabelText('Label'), 'pay back');
+    await userEvent.type(within(dlg).getByLabelText('Condition'), 'paid');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add edge' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'addEdge', edge: { from: 'Order', to: 'Stripe', kind: 'flow', flow: 'refund', label: 'pay back', when: 'paid', after: 's3' } },
+    ]));
+  });
+
+  it('a new flow name starts a flow (first step, no after)', async () => {
+    renderScreen();
+    await flowPicker();
+    const dlg = await connect('Stripe', 'Mailer');
+    expect(within(dlg).getByLabelText('Flow')).toHaveProperty('value', 'checkout');
+    await userEvent.selectOptions(within(dlg).getByLabelText('Flow'), 'New flow…');
+    await userEvent.type(within(dlg).getByLabelText('New flow name'), ' returns ');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add edge' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'addEdge', edge: { from: 'Stripe', to: 'Mailer', kind: 'flow', flow: 'returns' } },
+    ]));
+  });
+
+  it('a relation kind is still possible from the same dialog', async () => {
+    renderScreen();
+    await flowPicker();
+    const dlg = await connect('Stripe', 'Order');
+    await userEvent.selectOptions(within(dlg).getByLabelText('Edge kind'), 'calls');
+    expect(within(dlg).queryByLabelText('Flow')).toBeNull();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add edge' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'addEdge', edge: { from: 'Stripe', to: 'Order', kind: 'calls' } },
+    ]));
+  });
+
+  it('a graph without flows still opens on Flow step with "Main flow" as the new name', async () => {
+    h.graph.mockResolvedValue(bundle());
+    renderScreen();
+    await screen.findByText('Billing');
+    const dlg = await connect('mod', 'Gateway');
+    expect(within(dlg).getByLabelText('Edge kind')).toHaveProperty('value', 'flow');
+    expect(within(dlg).getByLabelText('New flow name')).toHaveProperty('value', 'Main flow');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Add edge' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'addEdge', edge: { from: 'mod', to: 'Gateway', kind: 'flow', flow: 'Main flow' } },
+    ]));
+  });
+
+  it('Rename and Delete flow appear only with one flow selected', async () => {
+    renderScreen();
+    const picker = await flowPicker();
+    expect(screen.queryByRole('button', { name: 'Rename flow' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete flow' })).toBeNull();
+    await userEvent.selectOptions(picker, 'checkout');
+    expect(screen.getByRole('button', { name: 'Rename flow' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete flow' })).toBeTruthy();
+  });
+
+  it('Rename sends one write renaming every step of the flow', async () => {
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'checkout');
+    await userEvent.click(screen.getByRole('button', { name: 'Rename flow' }));
+    const dlg = screen.getByRole('dialog', { name: 'Rename flow' });
+    const input = within(dlg).getByLabelText('Flow name');
+    expect(input).toHaveProperty('value', 'checkout');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'purchase');
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Rename' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledTimes(1));
+    expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [
+      { op: 'updateEdge', id: 's1', set: { flow: 'purchase' } },
+      { op: 'updateEdge', id: 's2', set: { flow: 'purchase' } },
+    ]);
+  });
+
+  it('Delete flow confirms, then removes every step in one write', async () => {
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'checkout');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete flow' }));
+    const dlg = screen.getByRole('dialog', { name: 'Delete flow' });
+    expect(dlg.textContent).toContain('checkout');
+    expect(h.graphOps).not.toHaveBeenCalled();
+    await userEvent.click(within(dlg).getByRole('button', { name: 'Cancel' }));
+    expect(h.graphOps).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete flow' }));
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Delete flow' })).getByRole('button', { name: 'Delete flow' }));
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledTimes(1));
+    expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [{ op: 'removeEdge', id: 's1' }, { op: 'removeEdge', id: 's2' }]);
+  });
+
+  it('a read-only canvas shows no Rename / Delete flow', async () => {
+    const b = flowBundle();
+    render(
+      <Canvas graph={b.graph} map={b.map} violations={[]} focus={null} flow="checkout" onFlow={() => {}} onOpen={() => {}}
+        readOnly onRenameFlow={() => {}} onDeleteFlow={() => {}}
+      />,
+    );
+    expect(await screen.findByRole('combobox', { name: 'Flow' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Rename flow' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete flow' })).toBeNull();
   });
 });

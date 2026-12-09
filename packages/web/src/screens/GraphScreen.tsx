@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { CLASS_KINDS, SYSTEM_KINDS } from '@altum/core';
+import { CLASS_KINDS, SYSTEM_KINDS, flowSteps, isFlowEdge, nextAfter, type BranchGraph, type Op } from '@altum/core';
 import { api, type Chat, type GraphBundle } from '../api';
 import { subscribe, useOnline } from '../live';
 import { designPrompt } from '../model/prompts';
@@ -13,7 +13,8 @@ import { ChangesDrawer } from './graph/ChangesDrawer';
 import { HistoryDrawer, type PastView } from './graph/HistoryDrawer';
 import { Canvas } from './graph/Canvas';
 import { DeleteDialog } from './graph/DeleteDialog';
-import { EdgeKindPicker } from './graph/EdgeKindPicker';
+import { EdgeKindPicker, type PickedEdge } from './graph/EdgeKindPicker';
+import { DeleteFlowDialog, RenameFlowDialog } from './graph/FlowDialogs';
 import { deletePlan } from './graph/edit';
 import { useDocEditor } from './graph/useDocEditor';
 import { SidePanel } from './graph/SidePanel';
@@ -143,11 +144,17 @@ function ErrorState({ text }: { text: string }) {
   );
 }
 
+/** Steps of one flow, by edge id. */
+const stepsOf = (graph: BranchGraph, name: string) => Object.values(graph.edges)
+  .filter((e) => isFlowEdge(e) && e.flow === name)
+  .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
 function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const { data, error, reload } = useGraphDoc(gid);
   const online = useOnline();
   const [focus, setFocus] = useState<string | null>(null);
   const [flow, setFlow] = useState<string | null>(null);
+  const [flowDialog, setFlowDialog] = useState<{ mode: 'rename' | 'delete'; name: string } | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [busy, setBusy] = useState(false);
   const chatKey = data === null ? '' : data.graph.chatIds.join(',');
@@ -200,6 +207,22 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const shown = shownGraph ?? graph;
   const titles = graph.chatIds.map((id) => chats.find((c) => c.id === id)?.title).filter((t): t is string => t !== undefined);
 
+  const flowNames = flowSteps(graph).map((f) => f.name);
+  const addEdge = (from: string, to: string, e: PickedEdge) => {
+    const after = e.kind === 'flow' && e.flow !== undefined ? nextAfter(graph, e.flow, from) : undefined;
+    return submitEdge(from, to, { ...e, ...(after !== undefined ? { after } : {}) });
+  };
+  const renameFlow = async (name: string, next: string) => {
+    setFlowDialog(null);
+    const ops: Op[] = stepsOf(graph, name).map((e) => ({ op: 'updateEdge', id: e.id, set: { flow: next } }));
+    if (ops.length > 0 && await applyOps(ops)) setFlow(next);
+  };
+  const deleteFlow = async (name: string) => {
+    setFlowDialog(null);
+    const ops: Op[] = stepsOf(graph, name).map((e) => ({ op: 'removeEdge', id: e.id }));
+    if (ops.length > 0 && await applyOps(ops)) setFlow(null);
+  };
+
   const toggleState = async () => {
     setBusy(true);
     try {
@@ -233,7 +256,12 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         ) : (
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow}
-            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef })}
+            onOpen={setFocus} onError={onError}
+            {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : {
+              edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef,
+              onRenameFlow: (name: string) => setFlowDialog({ mode: 'rename', name }),
+              onDeleteFlow: (name: string) => setFlowDialog({ mode: 'delete', name }),
+            })}
           />
         )}
         {drawer === 'changes' && (
@@ -267,11 +295,23 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           />
         )}
         {!viewing && selected !== null && selected.kind === 'edge' && Object.hasOwn(graph.edges, selected.id) && (
-          <SidePanel edge={graph.edges[selected.id]} doc={graph} onApply={applyOps} onDelete={requestDelete} onClose={() => setSelected(null)} />
+          <SidePanel edge={graph.edges[selected.id]} doc={graph} flow={flow} onApply={applyOps} onDelete={requestDelete} onClose={() => setSelected(null)} />
         )}
       </div>
       {picker !== null && (
-        <EdgeKindPicker from={picker.from} to={picker.to} onPick={(k) => { void submitEdge(picker.from, picker.to, k); }} onCancel={() => setPicker(null)} />
+        <EdgeKindPicker
+          from={picker.from} to={picker.to} flows={flowNames} defaultFlow={flow}
+          onPick={(e) => { void addEdge(picker.from, picker.to, e); }} onCancel={() => setPicker(null)}
+        />
+      )}
+      {!viewing && flowDialog !== null && flowDialog.mode === 'rename' && (
+        <RenameFlowDialog name={flowDialog.name} onRename={(next) => { void renameFlow(flowDialog.name, next); }} onCancel={() => setFlowDialog(null)} />
+      )}
+      {!viewing && flowDialog !== null && flowDialog.mode === 'delete' && (
+        <DeleteFlowDialog
+          name={flowDialog.name} steps={stepsOf(graph, flowDialog.name).length}
+          onConfirm={() => { void deleteFlow(flowDialog.name); }} onCancel={() => setFlowDialog(null)}
+        />
       )}
       {adding !== null && (
         <AddNodeMenu

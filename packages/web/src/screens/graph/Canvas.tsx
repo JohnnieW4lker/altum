@@ -85,6 +85,9 @@ export interface CanvasProps {
   /** Flow mode: the selected flow (null = all flows) and its setter; the picker shows only in flow mode. */
   flow?: string | null;
   onFlow?: (name: string | null) => void;
+  /** Rename / delete the selected flow (graph screen, editable view); shown only when one flow is selected. */
+  onRenameFlow?: (name: string) => void;
+  onDeleteFlow?: (name: string) => void;
   /** Node ids to render with the `highlighted` class (changes drawer, Task 8). */
   highlightedIds?: ReadonlySet<string>;
   /** Diff mode: element id → how it differs from the viewed revision. */
@@ -95,7 +98,7 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
@@ -448,6 +451,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
               {model.flows.map((f) => <option key={f} value={f}>{f}</option>)}
             </select>
           </label>
+        )}
+        {model.mode === 'flows' && !isMap && !readOnly && flow !== null && model.flows.includes(flow) && (
+          <>
+            {onRenameFlow !== undefined && <button type="button" onClick={() => onRenameFlow(flow)}>Rename flow</button>}
+            {onDeleteFlow !== undefined && <button type="button" className="danger" onClick={() => onDeleteFlow(flow)}>Delete flow</button>}
+          </>
         )}
         <label className="canvas-spacing">Spacing{' '}
         <select

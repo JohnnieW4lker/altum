@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, effectiveStatus,
+  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, effectiveStatus, flowSteps, isFlowEdge, nextAfter, removeStepOps,
   type ArchitectureMap, type BranchGraph, type ChangeRecord, type Details, type GEdge, type GNode, type Op,
 } from '@altum/core';
 import { api } from '../../api';
 import { Markdown } from '../../ui/Markdown';
 import { PathsEditor } from '../architecture/PathsEditor';
 import { RulesEditor } from '../architecture/RulesEditor';
+import { DEFAULT_FLOW_NAME, RELATION_KINDS } from './EdgeKindPicker';
 
 /** Resolves to `false`/`null` (or rejects) when the write did not happen; the panel then keeps the user's draft. */
 export type ApplyOps = (ops: Op[]) => Promise<unknown>;
@@ -18,6 +19,8 @@ export interface SidePanelProps {
   /** Architecture map, for the `arch:` entries of a graph node's parent select. */
   archMap?: ArchitectureMap;
   onApply: ApplyOps;
+  /** Flow chosen in the canvas picker: the default flow when a relation becomes a flow step. */
+  flow?: string | null;
   onAddChild?: () => void;
   onDelete?: () => void;
   onPromote?: () => void;
@@ -339,12 +342,59 @@ function NodePanel({ node, doc, archMap, onApply, onAddChild, onDelete, onPromot
   );
 }
 
-function EdgePanel({ edge, doc, onApply, onDelete, onClose }: SidePanelProps & { edge: GEdge }) {
+/** Ops that re-link the steps following `edgeId` as if it were removed (removeStepOps without the removal). */
+const relinkFollowers = (doc: BranchGraph | ArchitectureMap, edgeId: string): Op[] => removeStepOps(doc, edgeId).slice(0, -1);
+
+function EdgePanel({ edge, doc, flow: pickedFlow = null, onApply, onDelete, onClose }: SidePanelProps & { edge: GEdge }) {
   const set = (patch: Extract<Op, { op: 'updateEdge' }>['set']) => send(onApply, [{ op: 'updateEdge', id: edge.id, set: patch }]);
+  const isMap = doc.type === 'architecture';
+  const isStep = isFlowEdge(edge);
+  const flows = useMemo(() => flowSteps(doc), [doc]);
+  const changeKind = (v: GEdge['kind']) => {
+    if (v === edge.kind) return;
+    if (isStep) {
+      // Ruling M: a step leaving its flow re-links its followers in the same write.
+      void send(onApply, [...relinkFollowers(doc, edge.id), { op: 'updateEdge', id: edge.id, set: { kind: v, flow: null, after: null, when: null } }]);
+    } else if (v === 'flow') {
+      const name = pickedFlow ?? flows[0]?.name ?? DEFAULT_FLOW_NAME;
+      const after = nextAfter(doc, name, edge.from);
+      void set({ kind: 'flow', flow: name, ...(after !== undefined ? { after } : {}) });
+    } else {
+      void set({ kind: v });
+    }
+  };
+  const changeFlow = async (text: string) => {
+    const next = text.trim();
+    if (next === '') return false;
+    if (next === edge.flow) return true;
+    const after = nextAfter(doc, next, edge.from);
+    return send(onApply, [...relinkFollowers(doc, edge.id), { op: 'updateEdge', id: edge.id, set: { flow: next, after: after ?? null } }]);
+  };
+  const follows = useMemo(() => {
+    if (!isStep) return [];
+    const steps = flows.find((f) => f.name === edge.flow)?.steps ?? [];
+    // itself and its own followers would make a cycle
+    const own = new Set([edge.id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const s of steps) if (s.edge.after !== undefined && own.has(s.edge.after) && !own.has(s.edge.id)) { own.add(s.edge.id); grew = true; }
+    }
+    return [
+      { value: '', label: '(none, first step)' },
+      ...steps.filter((s) => !own.has(s.edge.id)).map((s) => ({ value: s.edge.id, label: s.edge.label ? `${s.number} ${s.edge.label}` : s.number })),
+    ];
+  }, [isStep, flows, edge.flow, edge.id]);
   return (
     <Shell title={`${edge.from} → ${edge.to}`} onClose={onClose}>
-      <SelectField label="Kind" value={edge.kind} options={opt(EDGE_KINDS)} onChange={(v) => { void set({ kind: v as GEdge['kind'] }); }} />
+      <SelectField label="Kind" value={edge.kind} options={opt(isMap ? RELATION_KINDS : EDGE_KINDS)} onChange={(v) => changeKind(v as GEdge['kind'])} />
+      {isStep && <TextField label="Flow" value={edge.flow ?? ''} commit={changeFlow} />}
       <TextField label="Label" value={edge.label ?? ''} commit={(text) => set({ label: text.trim() === '' ? null : text })} />
+      {isStep && (
+        <>
+          <TextField label="Condition" value={edge.when ?? ''} commit={(text) => set({ when: text.trim() === '' ? null : text.trim() })} />
+          <SelectField label="Follows" value={edge.after ?? ''} options={follows} onChange={(v) => { void set({ after: v === '' ? null : v }); }} />
+        </>
+      )}
       <SelectField label="Status" value={edge.status} options={opt(STATUSES)} onChange={(v) => { void set({ status: v as GEdge['status'] }); }} />
       <dl className="sp-meta">
         <div><dt>Created by</dt><dd>{edge.createdBy}</dd></div>
