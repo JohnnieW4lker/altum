@@ -14,7 +14,7 @@
 
 - Layout writes only via `PUT .../layout/canvas`; layout never bumps the revision; opening a graph never marks it seen.
 - One layout key for the graph screen: `canvas`. Old `system` / `class:*` keys are ignored, not migrated or deleted.
-- Default open state for a box with no saved entry: open if it contains (or is) an element in the unseen-change set, or it is a top-level node (no parent); otherwise closed. A saved entry wins: `collapsed: true` → closed, entry without it → open.
+- Default open state for a box with no saved entry: open if it is an ancestor of a changed element (an element in the unseen-change set; a changed box itself stays closed), or it is a top-level node (no parent); otherwise closed. A saved entry wins: `collapsed: true` → closed, entry without it → open.
 - Merged arrow label: `<kinds joined by ", "> ×<count>` (existing `edgeLabel`); merged arrow is violating if any member is.
 - Closed-box summary text: `N classes` (singular `1 class`), progress `done/total` (existing badge), and `K changed` when K > 0.
 - Architecture screen (`mapView`, layout key `architecture`) unchanged.

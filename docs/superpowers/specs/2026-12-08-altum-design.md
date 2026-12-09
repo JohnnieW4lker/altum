@@ -389,11 +389,11 @@ as static build in production; Vite dev server in development.
 - Side panel (on select): edit name, kind, description (markdown), parent,
   status, tags, details (methods/fields collapsed), codeRef; provenance;
   history of that node.
-- Editing: drag to reposition (layout saved per view), drag a node into a
+- Editing: drag to reposition (layout saved per canvas (earlier system/class layouts are ignored)), drag a node into a
   container to re-parent, draw edges by dragging handles (pick kind), delete,
   add node from toolbar/context menu, "expand block" adds children inline.
 - Layout: auto-layout (ELK) on first open and on demand ("tidy"); manual
-  positions persist per view. Agent-added nodes are auto-placed near
+  positions persist per canvas (earlier system/class layouts are ignored). Agent-added nodes are auto-placed near
   siblings without disturbing manual positions.
 - **Change highlighting**: elements changed by the agent since the user's
   last visit get a highlight + a "changes" drawer listing them (from
