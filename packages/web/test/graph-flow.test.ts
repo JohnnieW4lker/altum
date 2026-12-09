@@ -54,6 +54,7 @@ describe('collapseModel', () => {
   const model: CanvasModel = {
     nodes: [n('p', 'frame'), n('c1', 'node', 'p'), n('c2', 'node', 'p'), n('o', 'node'), n('empty', 'frame')],
     edges: [e({ id: 'e1', from: 'c1', to: 'o' }), e({ id: 'e2', from: 'c1', to: 'c2' })],
+    mode: 'relations', flows: [],
   };
 
   it('hides descendants, counts them and re-attaches edges to the collapsed node', () => {
@@ -121,7 +122,7 @@ describe('collapseModel summaries and merged arrows', () => {
     const v = collapseModel({ nodes: nested, edges: [e({ id: 'e1', from: 'order', to: 'leaf' })] },
       new Set(['inner', 'outer']), new Set(['leaf']));
     expect([...v.hidden]).toEqual([['outer', 3]]);
-    expect([...v.summary]).toEqual([['outer', { classes: 2, changed: 1 }]]);
+    expect([...v.summary]).toEqual([['outer', { classes: 2, changed: 1, steps: [] }]]);
     expect(v.edges).toMatchObject([{ id: 'e1', from: 'order', to: 'outer' }]);
   });
 
@@ -134,14 +135,56 @@ describe('collapseModel summaries and merged arrows', () => {
       e({ id: 'eVis', from: 'order', to: 'pay' }), // no hidden endpoint
     ];
     const v = collapseModel({ nodes: two, edges }, new Set(['pay', 'box2']), new Set(['eIn', 'eBoth', 'eSame', 'eVis', 'stripe']));
-    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 4 });
-    expect(v.summary.get('box2')).toEqual({ classes: 1, changed: 1 });
+    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 4, steps: [] });
+    expect(v.summary.get('box2')).toEqual({ classes: 1, changed: 1, steps: [] });
   });
 
   it('summarises hidden classes and changed members', () => {
     const v = collapseModel({ nodes, edges: [] }, closed, new Set(['stripe']));
-    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 1 });
+    expect(v.summary.get('pay')).toEqual({ classes: 2, changed: 1, steps: [] });
     expect(v.hidden.get('pay')).toBe(2);
+  });
+});
+
+describe('collapseModel in flow mode', () => {
+  const nk = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => n(id, kind, parentId);
+  const nodes = [nk('pay', 'frame'), nk('stripe', 'node', 'pay'), nk('stripeB', 'node', 'pay'), nk('order', 'node'), nk('h', 'node')];
+  const closed = new Set(['pay']);
+  const step = (id: string, from: string, to: string, num: string, flow = 'checkout', color = '#111'): CanvasEdge =>
+    e({ id, from, to, kinds: ['flow'], variant: 'step', flow, color, stepNumbers: [num], label: 'x', when: 'w' });
+
+  it('merges two steps into one arrow listing their numbers, keeping a shared colour', () => {
+    const v = collapseModel({ nodes, edges: [step('s1', 'order', 'stripe', '2'), step('s2', 'order', 'stripeB', '3a')] }, closed);
+    expect(v.edges).toHaveLength(1);
+    expect(v.edges[0]).toMatchObject({ id: 'agg:step:order->pay', variant: 'step', flow: 'checkout', color: '#111', stepNumbers: ['2', '3a'], memberIds: ['s1', 's2'] });
+    expect(edgeLabel(v.edges[0])).toBe('2 · 3a');
+  });
+
+  it('drops the colour when merged steps come from different flows', () => {
+    const v = collapseModel({ nodes, edges: [step('s1', 'order', 'stripe', '2'), step('s2', 'order', 'stripeB', '1', 'other', '#222')] }, closed);
+    expect(v.edges[0].color).toBeUndefined();
+    expect(v.edges[0].flow).toBeUndefined();
+  });
+
+  it('merged helper lines never merge with steps and keep relation members', () => {
+    const helper = (id: string, from: string, to: string, members: string[]): CanvasEdge =>
+      e({ id, from, to, kinds: [], variant: 'helper', memberIds: members });
+    const v = collapseModel({ nodes, edges: [
+      step('s1', 'order', 'stripe', '1'),
+      helper('helper:stripe->order', 'order', 'stripe', ['r1']),
+      helper('helper:stripeB->order', 'order', 'stripeB', ['r2', 'r3']),
+    ] }, closed, new Set(['r3']));
+    expect(v.edges.map((x) => x.id).sort()).toEqual(['agg:helper:order->pay', 's1']);
+    const h = v.edges.find((x) => x.variant === 'helper')!;
+    expect(h.memberIds).toEqual(['r1', 'r2', 'r3']);
+    expect(edgeLabel(h)).toBe('');
+    expect(edgeMarkClasses(h, new Map([['r3', 'changed']]), undefined)).toBe('edge-diff-changed');
+  });
+
+  it('a closed box summary lists the step numbers inside it', () => {
+    const v = collapseModel({ nodes, edges: [step('s2', 'stripeB', 'order', '3a'), step('s1', 'order', 'stripe', '2'),
+      step('s0', 'h', 'order', '1')] }, closed);
+    expect(v.summary.get('pay')!.steps).toEqual(['2', '3a']);
   });
 });
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Violation } from '@altum/core';
 import { mkGraph, mkMap } from '../../core/test/helpers';
-import { canvasView, defaultOpen, mapView } from '../src/model/canvas';
+import { FLOW_COLORS, canvasView, defaultOpen, mapView } from '../src/model/canvas';
+import { edgeLabel } from '../src/screens/graph/flow';
 
 const map = () =>
   mkMap([
@@ -159,5 +160,96 @@ describe('canvasView progress rollup', () => {
   it('a block status rolls up from its leaves', () => {
     expect(v.nodes.find((n) => n.id === 'pay')!.data.status).toBe('in-progress');
     expect(v.nodes.find((n) => n.id === 'sub')!.data.status).toBe('done');
+  });
+});
+
+describe('canvasView flow mode', () => {
+  const m = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }]);
+  const nodes = [
+    { id: 'blk', kind: 'block' as const, name: 'blk', parentId: 'arch:domain' },
+    { id: 'A', kind: 'class' as const, name: 'A', parentId: 'blk' },
+    { id: 'B', kind: 'class' as const, name: 'B', parentId: 'blk' },
+    { id: 'C', kind: 'class' as const, name: 'C', parentId: 'blk' },
+    { id: 'H', kind: 'class' as const, name: 'H', parentId: 'blk' },
+    { id: 'H2', kind: 'interface' as const, name: 'H2', parentId: 'blk' },
+    { id: 'Lone', kind: 'block' as const, name: 'Lone', parentId: 'arch:domain' },
+  ];
+  const g = mkGraph(nodes, [
+    { id: 's1', from: 'A', to: 'B', kind: 'flow', flow: 'checkout', label: 'place order' },
+    { id: 's2', from: 'B', to: 'C', kind: 'flow', flow: 'checkout', after: 's1', label: 'charge card', when: 'paid' },
+    { id: 's3', from: 'B', to: 'A', kind: 'flow', flow: 'checkout', after: 's1' },
+    { id: 'r1', from: 'C', to: 'H', kind: 'depends-on' },
+    { id: 'r2', from: 'H', to: 'C', kind: 'calls' },
+    { id: 'r3', from: 'A', to: 'B', kind: 'depends-on' },
+    { id: 'r4', from: 'H', to: 'H2', kind: 'implements' },
+    { id: 'r5', from: 'A', to: 'H2', kind: 'calls' },
+    { id: 'r6', from: 'Lone', to: 'A', kind: 'depends-on' },
+    { id: 'z1', from: 'H', to: 'H2', kind: 'flow', flow: 'audit' },
+  ]);
+  const node = (v: ReturnType<typeof canvasView>, id: string) => v.nodes.find((n) => n.id === id)!;
+
+  it('relations mode for a graph without flow edges', () => {
+    const v = canvasView(graph(), map(), []);
+    expect(v.mode).toBe('relations');
+    expect(v.flows).toEqual([]);
+    expect(v.nodes.every((n) => n.data.role === undefined)).toBe(true);
+    expect(v.edges.every((e) => e.variant === undefined)).toBe(true);
+    expect(mapView(map(), {})).toMatchObject({ mode: 'relations', flows: [] });
+  });
+
+  it('draws only steps and helper lines, with roles', () => {
+    const v = canvasView(g, m, []);
+    expect(v.mode).toBe('flows');
+    expect(v.flows).toEqual(['audit', 'checkout']);
+    // all flows: audit makes H and H2 main too
+    expect(v.edges.filter((e) => e.variant === 'step').map((e) => e.id).sort()).toEqual(['s1', 's2', 's3', 'z1']);
+    expect(v.edges.every((e) => e.variant !== undefined)).toBe(true);
+    expect(node(v, 'blk').data.role).toBeUndefined();
+    expect(node(v, 'Lone').data.role).toBeUndefined();
+  });
+
+  it('labels steps with numbers, label and condition', () => {
+    const v = canvasView(g, m, [], { flow: 'checkout' });
+    const s2 = v.edges.find((e) => e.id === 's2')!;
+    expect(s2).toMatchObject({ variant: 'step', kinds: ['flow'], flow: 'checkout', stepNumbers: ['2a'], when: 'paid', label: 'charge card' });
+    expect(edgeLabel(s2)).toBe('2a charge card [paid]');
+    expect(edgeLabel(v.edges.find((e) => e.id === 's3')!)).toBe('2b');
+  });
+
+  it('a selected flow hides other flows and demotes their-only classes to helper', () => {
+    const v = canvasView(g, m, [viol('r2')], { flow: 'checkout' });
+    expect(v.edges.filter((e) => e.variant === 'step').map((e) => e.id)).toEqual(['s1', 's2', 's3']);
+    expect(['A', 'B', 'C'].map((id) => node(v, id).data.role)).toEqual(['main', 'main', 'main']);
+    expect(node(v, 'H').data.role).toBe('helper');
+    expect(node(v, 'H2').data.role).toBe('helper');
+    expect(node(v, 'B').data.steps).toEqual(['1', '2a', '2b']);
+    expect(node(v, 'C').data.steps).toEqual(['2a']);
+    const helpers = v.edges.filter((e) => e.variant === 'helper');
+    // H–C deduplicated (r1, r2), A–H2 (r5); none between helpers (r4) or mains (r3); block Lone has no role (r6)
+    expect(helpers.map((e) => e.id).sort()).toEqual(['helper:H->C', 'helper:H2->A']);
+    const hc = helpers.find((e) => e.id === 'helper:H->C')!;
+    expect(hc.memberIds).toEqual(['r1', 'r2']);
+    expect(hc.violating).toBe(true);
+    expect(edgeLabel(hc)).toBe('');
+  });
+
+  it('colours per flow from the sorted flow names', () => {
+    const all = canvasView(g, m, []);
+    expect(all.edges.find((e) => e.id === 'z1')!.color).toBe(FLOW_COLORS[0]);
+    expect(all.edges.find((e) => e.id === 's1')!.color).toBe(FLOW_COLORS[1]);
+    expect(FLOW_COLORS.length).toBeGreaterThanOrEqual(6);
+    const one = canvasView(g, m, [], { flow: 'checkout' });
+    expect(one.edges.find((e) => e.id === 's1')!.color).toBe(FLOW_COLORS[1]);
+  });
+
+  it('an unknown selected flow means all flows', () => {
+    const v = canvasView(g, m, [], { flow: 'renamed-away' });
+    expect(v.edges.filter((e) => e.variant === 'step')).toHaveLength(4);
+  });
+
+  it('a step with a dangling after is still drawn as a first step', () => {
+    const g2 = mkGraph(nodes, [{ id: 'x', from: 'A', to: 'B', kind: 'flow', flow: 'f', after: 'gone' }]);
+    const v = canvasView(g2, m, []);
+    expect(v.edges).toMatchObject([{ id: 'x', variant: 'step', stepNumbers: ['1'] }]);
   });
 });

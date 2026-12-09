@@ -1,9 +1,15 @@
 import { MarkerType, type Edge } from '@xyflow/react';
 import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core';
-import type { CanvasEdge, CanvasModel, CanvasNode } from '../../model/canvas';
+import { compareStepNumbers, type CanvasEdge, type CanvasModel, type CanvasNode } from '../../model/canvas';
 import type { DiffMark } from '../../model/diff';
 
 export function edgeLabel(e: CanvasEdge): string {
+  if (e.variant === 'helper') return '';
+  if (e.variant === 'step') {
+    const label = e.label !== undefined && e.label !== '' ? ` ${e.label}` : '';
+    const when = e.when !== undefined && e.when !== '' ? ` [${e.when}]` : '';
+    return (e.stepNumbers ?? []).join(' · ') + label + when;
+  }
   const base = e.kinds.join(', ') + (e.count > 1 ? ` ×${e.count}` : '');
   return e.label !== undefined && e.label !== '' ? `${base} · ${e.label}` : base;
 }
@@ -50,16 +56,17 @@ export interface VisibleModel {
   edges: CanvasEdge[];
   /** collapsed node id → number of hidden descendants */
   hidden: Map<string, number>;
-  /** closed node id → hidden class-level descendants and how many hidden elements are in `changed` (descendants, plus
-   *  edges with a hidden endpoint) */
-  summary: Map<string, { classes: number; changed: number }>;
+  /** closed node id → hidden class-level descendants, how many hidden elements are in `changed` (descendants, plus
+   *  edges with a hidden endpoint; a helper line counts its changed relation members) and the numbers of flow steps
+   *  with a hidden endpoint inside it (number order) */
+  summary: Map<string, { classes: number; changed: number; steps: string[] }>;
 }
 
 /**
  * Hide the descendants of collapsed nodes (edges are re-attached to the collapsed ancestor) and turn any
  * frame that ends up with no visible children into a plain node card.
  */
-export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>, changed: ReadonlySet<string> = new Set()): VisibleModel {
+export function collapseModel(model: Pick<CanvasModel, 'nodes' | 'edges'>, collapsed: ReadonlySet<string>, changed: ReadonlySet<string> = new Set()): VisibleModel {
   const ids = new Set(model.nodes.map((n) => n.id));
   const kids = new Map<string, string[]>();
   for (const n of model.nodes) {
@@ -69,7 +76,7 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
   }
   const owner = new Map<string, string>(); // hidden node → collapsed ancestor that hides it
   const hidden = new Map<string, number>();
-  const summary = new Map<string, { classes: number; changed: number }>();
+  const summary = new Map<string, { classes: number; changed: number; steps: string[] }>();
   const byId = new Map(model.nodes.map((x) => [x.id, x]));
   const parentOf = new Map(model.nodes.filter((x) => x.parentId !== undefined && ids.has(x.parentId)).map((x) => [x.id, x.parentId!]));
   const hasClosedAncestor = (id: string): boolean => {
@@ -96,15 +103,26 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
       for (const k of kids.get(queue[i]) ?? []) queue.push(k);
     }
     hidden.set(c, count);
-    summary.set(c, { classes, changed: nChanged });
+    summary.set(c, { classes, changed: nChanged, steps: [] });
   }
   // An unseen edge change counts toward every closed box that hides one of its endpoints (once per box).
+  const stepSets = new Map<string, Set<string>>();
   for (const e of model.edges) {
-    if (!changed.has(e.id)) continue;
     const a = owner.get(e.from), b = owner.get(e.to);
-    if (a !== undefined) summary.get(a)!.changed++;
-    if (b !== undefined && b !== a) summary.get(b)!.changed++;
+    if (a === undefined && b === undefined) continue;
+    const n = e.variant === 'helper' ? (e.memberIds ?? []).filter((id) => changed.has(id)).length : changed.has(e.id) ? 1 : 0;
+    if (a !== undefined) summary.get(a)!.changed += n;
+    if (b !== undefined && b !== a) summary.get(b)!.changed += n;
+    if (e.variant === 'step') {
+      for (const box of new Set([a, b])) {
+        if (box === undefined) continue;
+        const set = stepSets.get(box) ?? new Set<string>();
+        for (const num of e.stepNumbers ?? []) set.add(num);
+        stepSets.set(box, set);
+      }
+    }
   }
+  for (const [box, set] of stepSets) summary.get(box)!.steps = [...set].sort(compareStepNumbers);
   const kept = model.nodes.filter((n) => !owner.has(n.id));
   const parentsKept = new Set(kept.filter((n) => n.parentId !== undefined).map((n) => n.parentId!));
   const nodes = kept.map((n): CanvasNode =>
@@ -115,7 +133,7 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
   for (const e of model.edges) {
     const from = resolve(e.from), to = resolve(e.to);
     if (from === to || !keptIds.has(from) || !keptIds.has(to)) continue;
-    const key = `${from}\u0000${to}`;
+    const key = `${e.variant ?? ''}\u0000${from}\u0000${to}`;
     const g = groups.get(key) ?? { list: [], rerouted: false };
     g.list.push({ ...e, from, to });
     g.rerouted ||= from !== e.from || to !== e.to;
@@ -125,13 +143,18 @@ export function collapseModel(model: CanvasModel, collapsed: ReadonlySet<string>
     if (list.length === 1 || !rerouted) return list;
     const { from, to } = list[0];
     const statuses = new Set(list.map((x) => x.status));
-    const { label: _label, ...rest } = list[0];
+    const { label: _label, when: _when, flow, color, stepNumbers: _nums, ...rest } = list[0];
+    const variant = list[0].variant;
+    const sameFlow = flow !== undefined && list.every((x) => x.flow === flow);
     return [{
-      ...rest, id: `agg:${from}->${to}`, memberIds: list.map((x) => x.id),
+      ...rest, id: `agg:${variant !== undefined ? `${variant}:` : ''}${from}->${to}`,
+      memberIds: list.flatMap((x) => x.memberIds ?? [x.id]),
       kinds: [...new Set(list.flatMap((x) => x.kinds))].sort(),
       count: list.reduce((t, x) => t + x.count, 0),
       violating: list.some((x) => x.violating),
       status: statuses.size === 1 ? list[0].status : null,
+      ...(variant === 'step' ? { stepNumbers: list.flatMap((x) => x.stepNumbers ?? []).sort(compareStepNumbers) } : {}),
+      ...(sameFlow ? { flow, color } : {}),
     }];
   });
   return { nodes, edges, hidden, summary };

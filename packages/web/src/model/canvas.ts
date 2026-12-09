@@ -1,4 +1,4 @@
-import { CLASS_KINDS, archAncestors } from '@altum/core';
+import { CLASS_KINDS, archAncestors, flowSteps, isFlowEdge } from '@altum/core';
 import type {
   ArchitectureMap, BranchGraph, EdgeKind, GNode, NodeKind, Status, Violation,
 } from '@altum/core';
@@ -19,6 +19,10 @@ export interface CanvasNode {
     progress: { done: number; total: number } | null;
     isBlock: boolean;
     touchedBy?: string[];
+    /** flow mode only: endpoint of a shown step (main) or a class-kind leaf that is not (helper) */
+    role?: 'main' | 'helper';
+    /** flow mode, main nodes: numbers of every shown step touching the node, deduplicated, number order */
+    steps?: string[];
   };
 }
 
@@ -27,9 +31,31 @@ export interface CanvasEdge {
   status: Status | null; violating: boolean; label?: string;
   /** original edge ids folded into a merged `agg:` edge */
   memberIds?: string[];
+  /** flow mode: a flow step arrow, or a dotted helper line standing for relation edges (`memberIds`) */
+  variant?: 'step' | 'helper';
+  flow?: string;
+  color?: string;
+  stepNumbers?: string[];
+  when?: string;
 }
 
-export interface CanvasModel { nodes: CanvasNode[]; edges: CanvasEdge[] }
+export interface CanvasModel {
+  nodes: CanvasNode[]; edges: CanvasEdge[];
+  /** 'flows' when the graph has at least one flow step */
+  mode: 'flows' | 'relations';
+  /** every flow name, sorted ([] in relations mode) */
+  flows: string[];
+}
+
+/** Arrow colours per flow (index of the flow name among all sorted flow names, modulo length); readable on the dark canvas. */
+export const FLOW_COLORS: string[] = ['#4cc38a', '#f5a623', '#52a9ff', '#e879f9', '#f87171', '#2dd4bf', '#facc15', '#a78bfa'];
+
+/** Step numbers in number order: depth (leading digits) first, then the branch letters. */
+export function compareStepNumbers(a: string, b: string): number {
+  const da = parseInt(a, 10), db = parseInt(b, 10);
+  if (da !== db) return da - db;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
 
 const ARCH = 'arch:';
 export const UNPLACED_ID = '__unplaced';
@@ -129,7 +155,9 @@ function graphRollups(graph: BranchGraph, kids: Map<string, GNode[]>): Map<strin
 }
 
 /** One nested model: map frames → graph nodes (system, block, class) under their nearest graph ancestor. */
-export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations: Violation[]): CanvasModel {
+export function canvasView(
+  graph: BranchGraph, map: ArchitectureMap, violations: Violation[], opts: { flow?: string | null } = {},
+): CanvasModel {
   const touched = new Set<string>();
   const nodes: CanvasNode[] = [];
   const graphNodes = Object.values(graph.nodes).sort(byId);
@@ -210,13 +238,83 @@ export function canvasView(graph: BranchGraph, map: ArchitectureMap, violations:
 
   const violatingIds = new Set(violations.map((v) => v.edgeId));
   const onCanvas = new Set(nodes.map((n) => n.id));
-  const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId)
-    .filter((e) => onCanvas.has(e.from) && onCanvas.has(e.to))
-    .map((e) => ({
-      id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
-      violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
-    }));
-  return { nodes, edges };
+  const flows = flowSteps(graph);
+  if (flows.length === 0) {
+    const edges: CanvasEdge[] = Object.values(graph.edges).sort(byId)
+      .filter((e) => onCanvas.has(e.from) && onCanvas.has(e.to))
+      .map((e) => ({
+        id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
+        violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
+      }));
+    return { nodes, edges, mode: 'relations', flows: [] };
+  }
+  return flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null);
+}
+
+/**
+ * Flow mode: arrows are the shown flow steps plus one dotted helper line per (helper, main) pair with any relation
+ * edge between them; nodes get main/helper roles. Frames and the Unplaced bucket keep their roles-free cards.
+ */
+function flowMode(
+  graph: BranchGraph, nodes: CanvasNode[], flows: ReturnType<typeof flowSteps>, onCanvas: ReadonlySet<string>,
+  violatingIds: ReadonlySet<string>, selected: string | null,
+): CanvasModel {
+  const names = flows.map((f) => f.name);
+  const shown = selected !== null && names.includes(selected) ? flows.filter((f) => f.name === selected) : flows;
+  const edges: CanvasEdge[] = [];
+  const stepsOf = new Map<string, Set<string>>(); // main node → step numbers touching it
+  const touch = (id: string, num: string) => {
+    const set = stepsOf.get(id);
+    if (set === undefined) stepsOf.set(id, new Set([num])); else set.add(num);
+  };
+  for (const f of shown) {
+    const color = FLOW_COLORS[names.indexOf(f.name) % FLOW_COLORS.length];
+    for (const { edge: e, number } of f.steps) {
+      if (!onCanvas.has(e.from) || !onCanvas.has(e.to)) continue;
+      touch(e.from, number);
+      touch(e.to, number);
+      edges.push({
+        id: e.id, from: e.from, to: e.to, kinds: ['flow'], count: 1, status: e.status, violating: violatingIds.has(e.id),
+        variant: 'step', flow: f.name, color, stepNumbers: [number],
+        ...(e.label !== undefined ? { label: e.label } : {}), ...(e.when !== undefined ? { when: e.when } : {}),
+      });
+    }
+  }
+  const classKinds = CLASS_KINDS as readonly string[];
+  const role = new Map<string, 'main' | 'helper'>();
+  for (let i = 0; i < nodes.length; i++) {
+    const n = nodes[i];
+    const steps = stepsOf.get(n.id);
+    if (steps !== undefined) {
+      role.set(n.id, 'main');
+      nodes[i] = { ...n, data: { ...n.data, role: 'main', steps: [...steps].sort(compareStepNumbers) } };
+    } else if (n.kind !== 'frame' && n.data.nodeKind !== null && classKinds.includes(n.data.nodeKind) && !n.id.startsWith(ARCH)) {
+      role.set(n.id, 'helper');
+      nodes[i] = { ...n, data: { ...n.data, role: 'helper' } };
+    }
+  }
+  // Helper lines: relation edges between a helper and a main, either direction, one line per pair.
+  const lines = new Map<string, CanvasEdge>();
+  for (const e of Object.values(graph.edges).sort(byId)) {
+    if (isFlowEdge(e) || !onCanvas.has(e.from) || !onCanvas.has(e.to)) continue;
+    const rf = role.get(e.from), rt = role.get(e.to);
+    let helper: string, main: string;
+    if (rf === 'helper' && rt === 'main') { helper = e.from; main = e.to; } else if (rf === 'main' && rt === 'helper') { helper = e.to; main = e.from; } else continue;
+    const id = `helper:${helper}->${main}`;
+    const line = lines.get(id);
+    if (line === undefined) {
+      lines.set(id, {
+        id, from: e.from, to: e.to, kinds: [], count: 1, status: e.status, violating: violatingIds.has(e.id),
+        variant: 'helper', memberIds: [e.id],
+      });
+    } else {
+      line.memberIds!.push(e.id);
+      line.violating ||= violatingIds.has(e.id);
+      if (line.status !== e.status) line.status = null;
+    }
+  }
+  edges.push(...lines.values());
+  return { nodes, edges, mode: 'flows', flows: names };
 }
 
 /**
@@ -263,7 +361,7 @@ export function mapView(map: ArchitectureMap, touchedBy: Record<string, string[]
       id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status, violating: false,
       ...(e.label !== undefined ? { label: e.label } : {}),
     }));
-  return { nodes, edges };
+  return { nodes, edges, mode: 'relations', flows: [] };
 }
 
 /** Map element id → branches (sorted, unique) of the given graphs that have a node under it (the element or a map descendant). */
