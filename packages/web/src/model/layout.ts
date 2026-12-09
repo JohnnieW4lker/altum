@@ -9,6 +9,9 @@ export type MergedBox = { x: number; y: number; width?: number; height?: number 
 
 const SIBLING_GAP = 40;
 const PARENT_PADDING = 20;
+/** Top inset inside a frame, reserved for its header row (kind icon, name, description, progress). */
+export const FRAME_HEADER_PAD = 56;
+const FRAME_PADDING = `[top=${FRAME_HEADER_PAD},left=16,bottom=16,right=16]`;
 const elk = new ELK();
 
 /** ELK layered layout, nested by parentId. Positions are relative to the parent (React Flow sub-flow convention). */
@@ -41,6 +44,7 @@ export async function autoLayout(
     const parent = n.parentId !== undefined && known.has(n.parentId) && n.parentId !== n.id ? elkNodes.get(n.parentId)! : root;
     (parent.children ??= []).push(e);
   }
+  for (const e of elkNodes.values()) if ((e.children?.length ?? 0) > 0) e.layoutOptions = { 'elk.padding': FRAME_PADDING };
   // Guard against parent cycles: anything not reachable from root would be silently lost.
   const reachable = new Set<string>();
   const walk = (e: ElkNode) => { for (const c of e.children ?? []) { reachable.add(c.id); walk(c); } };
@@ -115,7 +119,7 @@ export function mergeLayout(
     for (const p of parents) {
       const kids = childrenOf(p);
       const dx = Math.max(0, PARENT_PADDING - Math.min(...kids.map((k) => out[k.id].x)));
-      const dy = Math.max(0, PARENT_PADDING - Math.min(...kids.map((k) => out[k.id].y)));
+      const dy = Math.max(0, FRAME_HEADER_PAD - Math.min(...kids.map((k) => out[k.id].y)));
       if (dx > 0 || dy > 0) for (const k of kids) { out[k.id].x += dx; out[k.id].y += dy; }
       const w = Math.max(...kids.map((k) => out[k.id].x + out[k.id].width)) + PARENT_PADDING;
       const h = Math.max(...kids.map((k) => out[k.id].y + out[k.id].height)) + PARENT_PADDING;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CanvasNode } from '../src/model/canvas';
-import { autoLayout, collapsedIds, mergeLayout } from '../src/model/layout';
+import { FRAME_HEADER_PAD, autoLayout, collapsedIds, mergeLayout } from '../src/model/layout';
 
 const data = { name: '', nodeKind: null, status: 'existing', description: '', dimmed: false, hiddenClassCount: 0, progress: null, isBlock: false } as CanvasNode['data'];
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({ id, kind, parentId, data });
@@ -9,6 +9,12 @@ const sizes = (x: CanvasNode) => (x.kind === 'frame' ? { width: 300, height: 200
 const nodes = [n('f', 'frame'), n('a', 'node', 'f'), n('b', 'node', 'f')];
 
 describe('autoLayout', () => {
+  it('keeps children below the frame header, including nested frames', async () => {
+    const nested = [n('f', 'frame'), n('g', 'frame', 'f'), n('a', 'node', 'g'), n('b', 'node', 'f')];
+    const r = await autoLayout(nested, [], sizes);
+    for (const id of ['g', 'b', 'a']) expect(r[id].y).toBeGreaterThanOrEqual(FRAME_HEADER_PAD);
+  });
+
   it('places siblings without overlap inside the frame', async () => {
     const r = await autoLayout(nodes, [], sizes);
     const { a, b, f } = r;
@@ -27,13 +33,21 @@ describe('autoLayout', () => {
   });
 });
 
+describe('mergeLayout header padding', () => {
+  it('shifts children whose saved y would sit under the frame header', () => {
+    const auto = { f: { x: 0, y: 0, width: 300, height: 200 }, a: { x: 10, y: 60, width: 100, height: 50 } };
+    const m = mergeLayout(auto, { a: { x: 10, y: 5 } }, [n('f', 'frame'), n('a', 'node', 'f')]);
+    expect(m.a.y).toBeGreaterThanOrEqual(FRAME_HEADER_PAD);
+  });
+});
+
 describe('mergeLayout', () => {
   const auto = { f: { x: 0, y: 0, width: 300, height: 200 }, a: { x: 10, y: 10, width: 100, height: 50 }, b: { x: 10, y: 80, width: 100, height: 50 } };
 
   it('keeps saved positions exactly', () => {
-    const m = mergeLayout(auto, { a: { x: 500, y: 20 } }, nodes);
+    const m = mergeLayout(auto, { a: { x: 500, y: 80 } }, nodes);
     expect(m.a.x).toBe(500);
-    expect(m.a.y).toBe(20);
+    expect(m.a.y).toBe(80);
   });
 
   it('puts a new sibling right of the right-most saved sibling with a 40px gap', () => {

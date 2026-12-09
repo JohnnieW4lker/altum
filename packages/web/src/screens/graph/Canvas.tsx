@@ -70,6 +70,8 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
   );
   const visRef = useRef(vis);
   visRef.current = vis;
+  const sigRef = useRef(sig);
+  sigRef.current = sig;
   const [auto, setAuto] = useState<{ sig: string; boxes: Record<string, Box> } | null>(null);
   useEffect(() => {
     let live = true;
@@ -107,7 +109,7 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
         positions[id] = { x: boxes[id].x, y: boxes[id].y, ...(collapsed.has(id) ? { collapsed: true } : {}) };
       }
       persist(positions, positions);
-      setAuto({ sig, boxes });
+      if (sigRef.current === sig) setAuto({ sig, boxes });
     } catch (e) {
       onError?.(e instanceof Error ? e.message : String(e));
     }
