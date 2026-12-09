@@ -61,6 +61,8 @@ export interface CanvasProps {
   focus: string | null;
   /** Unseen-change ids (graph nodes and edges): default-open state and the `K changed` summary of closed boxes. */
   changedIds?: ReadonlySet<string>;
+  /** Filled with a function that pins every drawn box without a saved entry (called before Mark seen reloads). */
+  pinOpenRef?: { current: (() => void) | null };
   /** Architecture map only: map id → branches whose active graphs touch it. */
   touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
@@ -74,7 +76,7 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, pinOpenRef, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
@@ -148,6 +150,22 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, touche
     persist(positions, positions);
   }, [merged, saved, collapsed, persist]);
 
+  // Mark seen: keep every drawn box exactly as it is now (open boxes saved without `collapsed`), so a layout that
+  // was open only because of an unseen change does not move under the user.
+  useEffect(() => {
+    if (pinOpenRef === undefined) return undefined;
+    pinOpenRef.current = () => {
+      if (readOnly || isMap || merged === null) return;
+      const positions: Positions = {};
+      for (const [nid, b] of Object.entries(merged)) {
+        if (!Object.hasOwn(saved, nid) && nid !== UNPLACED_ID) {
+          positions[nid] = { x: b.x, y: b.y, ...(collapsed.has(nid) ? { collapsed: true } : {}) };
+        }
+      }
+      if (Object.keys(positions).length > 0) persist(positions, positions);
+    };
+    return () => { pinOpenRef.current = null; };
+  }, [pinOpenRef, readOnly, isMap, merged, saved, collapsed, persist]);
   // Tidy is async: it must record the open/closed state as of when it lands, not when it started.
   const collapsedRef = useRef(collapsed);
   collapsedRef.current = collapsed;
@@ -166,10 +184,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, touche
     }
   }, [persist, sig, onError]);
 
+  // A focus that is not a visible box (closed away inside another box) dims and fits nothing.
+  const focusShown = focus !== null && vis.nodes.some((n) => n.id === focus);
   // Boxes outside the focus (neither it nor inside it) are dimmed.
   const outside = useMemo(() => {
     const out = new Set<string>();
-    if (focus === null) return out;
+    if (focus === null || !focusShown) return out;
     const parentOf = new Map(vis.nodes.map((n) => [n.id, n.parentId]));
     for (const n of vis.nodes) {
       let cur: string | undefined = n.id;
@@ -183,14 +203,13 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, touche
       if (!inside) out.add(n.id);
     }
     return out;
-  }, [focus, vis.nodes]);
-  const focusShown = focus !== null && vis.nodes.some((n) => n.id === focus);
+  }, [focus, focusShown, vis.nodes]);
   const prevFocus = useRef<string | null>(null);
   const ready = merged !== null;
   useEffect(() => {
-    if (!ready || prevFocus.current === focus) return;
+    if (!ready || prevFocus.current === focus || (focus !== null && !focusShown)) return;
     prevFocus.current = focus;
-    void rf.fitView(focusShown ? { nodes: [{ id: focus! }], padding: 0.15, duration: 300 } : { padding: 0.15, duration: 300 });
+    void rf.fitView(focus !== null ? { nodes: [{ id: focus }], padding: 0.15, duration: 300 } : { padding: 0.15, duration: 300 });
   }, [focus, focusShown, ready, rf]);
 
   const builtNodes = useMemo((): Node<FlowData>[] | null => {

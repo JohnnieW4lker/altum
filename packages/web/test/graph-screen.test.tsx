@@ -9,13 +9,13 @@ import type { Chat, GraphBundle, ProjectEntry } from '../src/api';
 import type { LiveEvent } from '../src/live';
 
 const h = vi.hoisted(() => ({
-  projects: vi.fn(), graph: vi.fn(), chats: vi.fn(), layout: vi.fn(), graphState: vi.fn(),
+  projects: vi.fn(), graph: vi.fn(), chats: vi.fn(), layout: vi.fn(), graphState: vi.fn(), seen: vi.fn(),
   handlers: [] as Array<(e: LiveEvent) => void>,
   online: true,
 }));
 vi.mock('../src/api', async (orig) => ({
   ...(await orig<typeof import('../src/api')>()),
-  api: { projects: h.projects, graph: h.graph, chats: h.chats, layout: h.layout, graphState: h.graphState },
+  api: { projects: h.projects, graph: h.graph, chats: h.chats, layout: h.layout, graphState: h.graphState, seen: h.seen },
 }));
 vi.mock('../src/live', () => ({
   subscribe: (fn: (e: LiveEvent) => void) => {
@@ -96,6 +96,7 @@ beforeEach(() => {
   h.chats.mockReset().mockResolvedValue([chat]);
   h.layout.mockReset().mockResolvedValue({});
   h.graphState.mockReset().mockResolvedValue({});
+  h.seen.mockReset().mockResolvedValue({});
 });
 afterEach(cleanup);
 
@@ -174,6 +175,53 @@ describe('GraphScreen', () => {
     h.graph.mockResolvedValue(b);
     renderScreen();
     expect(await screen.findByText('StripeGateway')).toBeTruthy();
+  });
+
+  it('closing a box that hides the focus dims nothing', async () => {
+    h.graph.mockResolvedValue({ ...bundle(), unseen: stripeChange() });
+    renderScreen();
+    fireEvent.doubleClick(await screen.findByText('Payment integration'));
+    await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => expect(document.querySelectorAll('.dimmed-out').length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole('button', { name: 'Collapse App' }));
+    await waitFor(() => expect(screen.queryByText('StripeGateway')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Collapse Payment integration' })).toBeNull());
+    expect(document.querySelectorAll('.dimmed-out').length).toBe(0);
+  });
+
+  it('a focus whose box is deleted is cleared and does not come back when the box returns', async () => {
+    h.graph.mockResolvedValue({ ...bundle(), unseen: stripeChange() });
+    renderScreen();
+    fireEvent.doubleClick(await screen.findByText('Payment integration'));
+    await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    const gone = bundle(6);
+    delete gone.graph.nodes.search; delete gone.graph.nodes.Index;
+    delete gone.graph.nodes.payments; delete gone.graph.nodes.PaymentGateway; delete gone.graph.nodes.StripeGateway;
+    gone.graph.edges = {};
+    h.graph.mockResolvedValue(gone);
+    await emit(changed(6));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull());
+    h.graph.mockResolvedValue(bundle(7));
+    await emit(changed(7));
+    expect(await screen.findByText('Payment integration')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+  });
+
+  it('Mark seen first pins boxes that were open only because of the change, so they stay open after reload', async () => {
+    h.graph.mockResolvedValueOnce({ ...bundle(), unseen: stripeChange() });
+    let saved: Record<string, unknown> = {};
+    h.layout.mockImplementation((_t: string, _i: string, _k: string, pos: Record<string, unknown>) => { saved = { ...saved, ...pos }; return Promise.resolve({}); });
+    h.graph.mockImplementation(() => { const b = bundle(); b.graph.layout = { canvas: saved as never }; return Promise.resolve(b); });
+    h.graph.mockResolvedValueOnce({ ...bundle(), unseen: stripeChange() });
+    renderScreen();
+    await screen.findByText('StripeGateway');
+    await userEvent.click(screen.getByRole('button', { name: /^1 changes?$/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark seen' }));
+    await waitFor(() => expect(h.seen).toHaveBeenCalled());
+    expect(h.layout).toHaveBeenCalledWith('graph', 'g1', 'canvas', expect.objectContaining({ payments: { x: expect.any(Number), y: expect.any(Number) } }));
+    await waitFor(() => expect(h.graph).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('StripeGateway')).toBeTruthy();
+    expect(screen.queryByText('Index')).toBeNull(); // closed-by-default boxes are pinned closed
   });
 
   it('double-click focuses a block with an All breadcrumb that clears the focus', async () => {

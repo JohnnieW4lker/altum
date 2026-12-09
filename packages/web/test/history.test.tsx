@@ -154,6 +154,28 @@ describe('GraphScreen changes', () => {
 });
 
 describe('read-only past view', () => {
+  it('a focus that exists now but not in the viewed revision dims nothing and shows no breadcrumb', async () => {
+    const cur = mkGraph([
+      { id: 'payments', kind: 'block', name: 'Payments' }, { id: 'Alpha', kind: 'class', name: 'Alpha', parentId: 'payments' },
+      { id: 'Other', kind: 'class', name: 'Other' },
+    ]);
+    cur.id = 'g1'; cur.projectId = 'p1'; cur.revision = 5; cur.branch = 'feat/orders'; cur.chatIds = ['c1'];
+    const old = mkGraph([{ id: 'Other', kind: 'class', name: 'Other' }]);
+    old.id = 'g1'; old.projectId = 'p1'; old.revision = 2; old.branch = 'feat/orders';
+    h.graph.mockResolvedValue({ graph: cur, map: mkMap([]), violations: [], unseen: [], previousSeen: 2 });
+    h.docAt.mockResolvedValue(old);
+    const { container } = renderScreen();
+    fireEvent.doubleClick(await screen.findByText('Payments'));
+    await screen.findByRole('navigation', { name: 'Breadcrumb' });
+    await waitFor(() => expect(container.querySelectorAll('.dimmed-out').length).toBeGreaterThan(0));
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    await screen.findByText('Viewing revision 3 — read-only');
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull();
+    await waitFor(() => expect(container.querySelectorAll('.dimmed-out').length).toBe(0));
+    expect(screen.getByText('Other')).toBeTruthy();
+  });
+
   it('opens on the unified canvas and draws the diff ghost of a removed class inside its (closed by default) block', async () => {
     const withBlock = (rev: number, gone: boolean) => {
       const g = mkGraph(

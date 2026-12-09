@@ -158,10 +158,12 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   }, [projectId, chatKey]);
 
   // A focus whose box no longer exists (deleted, or absent from a past revision) is treated as no focus.
-  const focusId = data !== null && focus !== null && scopeChain(data.graph, data.map, focus).length > 0 ? focus : null;
-  const defaultParent = data !== null && focusId !== null
-    && (focusId.startsWith('arch:') || (Object.hasOwn(data.graph.nodes, focusId) && data.graph.nodes[focusId].kind === 'block'))
-    ? focusId : null;
+  const currentFocus = data !== null && focus !== null && scopeChain(data.graph, data.map, focus).length > 0 ? focus : null;
+  useEffect(() => { if (data !== null && focus !== null && currentFocus === null) setFocus(null); }, [data, focus, currentFocus]);
+  const pinOpenRef = useRef<(() => void) | null>(null);
+  const defaultParent = data !== null && currentFocus !== null
+    && (currentFocus.startsWith('arch:') || (Object.hasOwn(data.graph.nodes, currentFocus) && data.graph.nodes[currentFocus].kind === 'block'))
+    ? currentFocus : null;
   const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent });
   const {
     toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
@@ -169,10 +171,12 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     submitAdd, submitEdge, submitDelete,
   } = ed;
   const shownGraph = ed.shownDoc;
+  // The focus as the viewed doc (maybe a past revision) sees it; absent there means no breadcrumb and no dimming.
   const chain = useMemo(
-    () => (data !== null && focusId !== null ? scopeChain(shownGraph ?? data.graph, data.map, focusId) : []),
-    [data, shownGraph, focusId],
+    () => (data !== null && currentFocus !== null ? scopeChain(shownGraph ?? data.graph, data.map, currentFocus) : []),
+    [data, shownGraph, currentFocus],
   );
+  const focusId = chain.length > 0 ? currentFocus : null;
   const promptChats = useMemo<PromptChat[]>(() => {
     const ids = data === null ? [] : data.graph.chatIds;
     return ids
@@ -222,7 +226,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         ) : (
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId}
-            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights })}
+            onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights, pinOpenRef })}
           />
         )}
         {drawer === 'changes' && (
@@ -231,7 +235,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onSelect={(id, target) => {
               if (target === 'node' ? Object.hasOwn(graph.nodes, id) : Object.hasOwn(graph.edges, id)) setSelected({ kind: target, id });
             }}
-            onSeen={() => { openDrawer(null); void reload(); }}
+            onSeen={() => { pinOpenRef.current?.(); openDrawer(null); void reload(); }}
             onClose={() => openDrawer(null)}
           />
         )}
