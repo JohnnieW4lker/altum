@@ -370,6 +370,18 @@ describe('SidePanel flow step', () => {
     expect([...(screen.getByLabelText('Kind') as HTMLSelectElement).options].map((o) => o.value)).not.toContain('flow');
   });
 
+  it('trims the label before saving (blank clears it)', async () => {
+    const onApply = apply();
+    render(<SidePanel edge={fg.edges.s2} doc={fg} onApply={onApply} />);
+    const label = screen.getByLabelText('Label');
+    await userEvent.clear(label);
+    await userEvent.type(label, '  pay now  {Enter}');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's2', set: { label: 'pay now' } }]);
+    await userEvent.clear(label);
+    await userEvent.type(label, '   {Enter}');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's2', set: { label: null } }]);
+  });
+
   it('relation edges show no flow fields', () => {
     render(<SidePanel edge={fg.edges.r1} doc={fg} onApply={vi.fn()} />);
     expect(screen.queryByLabelText('Flow')).toBeNull();

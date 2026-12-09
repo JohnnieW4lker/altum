@@ -178,7 +178,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const onAdded = useCallback(async (_id: string, parentId: string | null) => {
     if (parentId !== null) await revealRef.current?.(parentId);
   }, []);
-  const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent, onAdded });
+  const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent, onAdded, otherDialogOpen: flowDialog !== null });
   const {
     toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
     selected, setSelected, picker, setPicker, adding, setAdding, deleting, setDeleting, write, applyOps, requestDelete, edit,
@@ -305,7 +305,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         />
       )}
       {!viewing && flowDialog !== null && flowDialog.mode === 'rename' && (
-        <RenameFlowDialog name={flowDialog.name} onRename={(next) => { void renameFlow(flowDialog.name, next); }} onCancel={() => setFlowDialog(null)} />
+        <RenameFlowDialog name={flowDialog.name} existing={flowNames} onRename={(next) => { void renameFlow(flowDialog.name, next); }} onCancel={() => setFlowDialog(null)} />
       )}
       {!viewing && flowDialog !== null && flowDialog.mode === 'delete' && (
         <DeleteFlowDialog

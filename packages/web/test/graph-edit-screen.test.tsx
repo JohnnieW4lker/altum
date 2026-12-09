@@ -400,6 +400,68 @@ describe('designing flows', () => {
     expect(h.graphOps).toHaveBeenCalledWith('g1', 5, [{ op: 'removeEdge', id: 's1' }, { op: 'removeEdge', id: 's2' }]);
   });
 
+  it('after a successful Rename the flow picker follows the new name', async () => {
+    let renamed = false;
+    h.graph.mockImplementation(() => {
+      const b = flowBundle(renamed ? 6 : 5);
+      if (renamed) for (const id of ['s1', 's2']) b.graph.edges[id] = { ...b.graph.edges[id], flow: 'purchase' };
+      return Promise.resolve(b);
+    });
+    h.graphOps.mockImplementation(() => { renamed = true; return Promise.resolve(ok(6)); });
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'checkout');
+    await userEvent.click(screen.getByRole('button', { name: 'Rename flow' }));
+    const input = within(screen.getByRole('dialog', { name: 'Rename flow' })).getByLabelText('Flow name');
+    await userEvent.clear(input);
+    await userEvent.type(input, 'purchase{Enter}');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Flow' })).toHaveProperty('value', 'purchase'));
+  });
+
+  it('Rename is disabled for a blank, unchanged or already used name', async () => {
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'checkout');
+    await userEvent.click(screen.getByRole('button', { name: 'Rename flow' }));
+    const dlg = screen.getByRole('dialog', { name: 'Rename flow' });
+    const input = within(dlg).getByLabelText('Flow name');
+    const rename = within(dlg).getByRole('button', { name: 'Rename' });
+    expect(rename).toHaveProperty('disabled', true);
+    await userEvent.clear(input);
+    await userEvent.type(input, '  ');
+    expect(rename).toHaveProperty('disabled', true);
+    await userEvent.clear(input);
+    await userEvent.type(input, ' refund ');
+    expect(rename).toHaveProperty('disabled', true);
+    expect(within(dlg).getByText('A flow with this name exists')).toBeTruthy();
+    await userEvent.keyboard('{Enter}');
+    expect(h.graphOps).not.toHaveBeenCalled();
+    await userEvent.type(input, 's');
+    expect(rename).toHaveProperty('disabled', false);
+    expect(within(dlg).queryByText('A flow with this name exists')).toBeNull();
+  });
+
+  it('Delete/Backspace and Cmd+Z do nothing while the Delete flow dialog is open', async () => {
+    renderScreen();
+    await userEvent.selectOptions(await flowPicker(), 'checkout');
+    await select('Billing');
+    const name = screen.getByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Payments{Enter}');
+    await waitFor(() => expect(h.graphOps).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete flow' }));
+    const dlg = screen.getByRole('dialog', { name: 'Delete flow' });
+    within(dlg).getByRole('button', { name: 'Cancel' }).focus();
+    await act(async () => {
+      fireEvent.keyDown(window, { key: 'Backspace' });
+      fireEvent.keyDown(window, { key: 'Delete' });
+      fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(h.graphDelete).not.toHaveBeenCalled();
+    expect(h.history).not.toHaveBeenCalledWith('graph', 'g1', expect.any(Number));
+    expect(h.graphOps).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: 'Delete flow' })).toBeTruthy();
+  });
+
   it('a read-only canvas shows no Rename / Delete flow', async () => {
     const b = flowBundle();
     render(

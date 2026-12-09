@@ -1,11 +1,12 @@
 import { useState } from 'react';
 
-export function RenameFlowDialog({ name, onRename, onCancel }: {
-  name: string; onRename: (next: string) => void; onCancel: () => void;
+export function RenameFlowDialog({ name, existing, onRename, onCancel }: {
+  name: string; existing: string[]; onRename: (next: string) => void; onCancel: () => void;
 }) {
   const [text, setText] = useState(name);
   const next = text.trim();
-  const ok = next !== '' && next !== name;
+  const taken = next !== name && existing.includes(next);
+  const ok = next !== '' && next !== name && !taken;
   return (
     <div className="dialog-backdrop">
       <form
@@ -17,6 +18,7 @@ export function RenameFlowDialog({ name, onRename, onCancel }: {
           Flow name
           <input autoFocus value={text} onChange={(e) => setText(e.target.value)} />
         </label>
+        {taken && <p className="error">A flow with this name exists</p>}
         <div className="dialog-actions">
           <button type="submit" disabled={!ok}>Rename</button>
           <button type="button" onClick={onCancel}>Cancel</button>

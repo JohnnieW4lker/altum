@@ -23,13 +23,15 @@ export interface DocEditorOptions<D extends Doc> {
    * chain here, so the reload already draws it).
    */
   onAdded?: (id: string, parentId: string | null) => Promise<void>;
+  /** A screen-owned dialog is open: keyboard shortcuts (delete, undo) stay off, like for the hook's own dialogs. */
+  otherDialogOpen?: boolean;
 }
 
 /**
  * Editing, undo, selection, dialogs and the changes/history drawers shared by the graph and architecture screens.
  * Everything is generic over the document; the screens only supply rendering and doc-specific menus.
  */
-export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defaultParent, onAdded }: DocEditorOptions<D>) {
+export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defaultParent, onAdded, otherDialogOpen = false }: DocEditorOptions<D>) {
   const [toast, setToast] = useState<string | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const onError = useCallback((m: string) => setToast(m), []);
@@ -105,7 +107,7 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     }
   }, [selected, applyOps, write, mutations]);
 
-  const dialogOpen = picker !== null || adding !== null || deleting !== null;
+  const dialogOpen = picker !== null || adding !== null || deleting !== null || otherDialogOpen;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTextTarget(e.target) || dialogOpen || viewing) return;

@@ -388,7 +388,7 @@ function EdgePanel({ edge, doc, flow: pickedFlow = null, onApply, onDelete, onCl
     <Shell title={`${edge.from} → ${edge.to}`} onClose={onClose}>
       <SelectField label="Kind" value={edge.kind} options={opt(isMap ? RELATION_KINDS : EDGE_KINDS)} onChange={(v) => changeKind(v as GEdge['kind'])} />
       {isStep && <TextField label="Flow" value={edge.flow ?? ''} commit={changeFlow} />}
-      <TextField label="Label" value={edge.label ?? ''} commit={(text) => set({ label: text.trim() === '' ? null : text })} />
+      <TextField label="Label" value={edge.label ?? ''} commit={(text) => set({ label: text.trim() === '' ? null : text.trim() })} />
       {isStep && (
         <>
           <TextField label="Condition" value={edge.when ?? ''} commit={(text) => set({ when: text.trim() === '' ? null : text.trim() })} />
