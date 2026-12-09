@@ -4,9 +4,9 @@ import {
   type Connection, type Edge, type Node, type NodeProps, type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import type { ArchitectureMap, BranchGraph, Violation } from '@altum/core';
+import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
-import { UNPLACED_ID, classView, systemView, type CanvasNode } from '../../model/canvas';
+import { UNPLACED_ID, classView, mapView, systemView, type CanvasNode } from '../../model/canvas';
 import { autoLayout, collapsedIds, mergeLayout, type Box, type SavedLayout } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
@@ -54,8 +54,11 @@ export interface CanvasEdit {
 }
 
 export interface CanvasProps {
-  graph: BranchGraph; map: ArchitectureMap; violations: Violation[];
+  /** A branch graph (system / class views) or, for the architecture screen, the map itself (nested boxes). */
+  graph: Doc; map: ArchitectureMap; violations: Violation[];
   view: ViewName; scope: string | null;
+  /** Architecture map only: map id → branches whose active graphs touch it. */
+  touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
   /** Node ids to render with the `highlighted` class (changes drawer, Task 8). */
   highlightedIds?: ReadonlySet<string>;
@@ -67,9 +70,10 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, view, scope, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
-  const key = viewKey(view, scope);
+  const isMap = graph.type === 'architecture';
+  const key = isMap ? 'architecture' : viewKey(view, scope);
   const [overrides, setOverrides] = useState<Record<string, SavedLayout>>({});
   // A fresh fetch carries the persisted layout, so local optimistic entries are obsolete.
   useEffect(() => { setOverrides({}); }, [graph.layout]);
@@ -81,8 +85,11 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
   const collapsed = useMemo(() => (view === 'class' ? collapsedIds(saved) : new Set<string>()), [view, saved]);
 
   const model = useMemo(
-    () => (view === 'system' ? systemView(graph, map, violations) : classView(graph, map, violations, scope)),
-    [graph, map, violations, view, scope],
+    () => {
+      if (graph.type === 'architecture') return mapView(graph, touchedBy ?? {});
+      return view === 'system' ? systemView(graph, map, violations) : classView(graph, map, violations, scope);
+    },
+    [graph, map, violations, view, scope, touchedBy],
   );
   const vis = useMemo(() => collapseModel(model, collapsed), [model, collapsed]);
 
@@ -112,8 +119,8 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
 
   const persist = useCallback((positions: Positions, local: SavedLayout) => {
     setOverrides((o) => ({ ...o, [key]: { ...(o[key] ?? {}), ...local } }));
-    api.layout('graph', graph.id, key, positions).catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
-  }, [graph.id, key, onError]);
+    api.layout(graph.type, graph.id, key, positions).catch((e: unknown) => onError?.(e instanceof Error ? e.message : String(e)));
+  }, [graph.type, graph.id, key, onError]);
 
   const toggleCollapse = useCallback((id: string) => {
     const box = merged?.[id];
@@ -148,8 +155,8 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
         const frame = n.kind !== 'node';
         const size = sizeOf(n);
         const isCollapsed = collapsed.has(n.id);
-        const canCollapse = !readOnly && view === 'class' && n.id !== UNPLACED_ID && (frame || isCollapsed);
-        const drillable = n.id !== UNPLACED_ID && n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind);
+        const canCollapse = !readOnly && !isMap && view === 'class' && n.id !== UNPLACED_ID && (frame || isCollapsed);
+        const drillable = !isMap && n.id !== UNPLACED_ID && n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind);
         return {
           id: n.id, type: 'card',
           position: { x: b.x, y: b.y },
@@ -161,13 +168,13 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
             ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0 } : {}),
             ...(canCollapse ? { onToggleCollapse: () => toggleCollapse(n.id) } : {}),
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
-            ...(edit !== undefined && n.data.isBlock ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
+            ...(edit !== undefined && (n.data.isBlock || isMap) ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
             highlighted: highlightedIds?.has(n.id) ?? false,
             ...(diffMarks?.has(n.id) ? { diff: diffMarks.get(n.id) } : {}),
           },
         };
       });
-  }, [merged, vis, collapsed, view, readOnly, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
+  }, [merged, vis, collapsed, view, readOnly, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map((e) => {
     const mark = diffMarks?.get(e.id);
@@ -210,7 +217,7 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
     const entry = (pos: { x: number; y: number }) => ({ x: pos.x, y: pos.y, ...(collapsed.has(id) ? { collapsed: true } : {}) });
     const current = Object.hasOwn(graph.nodes, id) ? graph.nodes[id].parentId : null;
     const target = Object.hasOwn(graph.nodes, id)
-      ? reparentTarget(id, rf.getIntersectingNodes(node).map((n) => n.id), visRef.current.nodes, current)
+      ? reparentTarget(id, rf.getIntersectingNodes(node).map((n) => n.id), visRef.current.nodes, current, isMap)
       : null;
     if (target === null) {
       const e = entry(node.position);
@@ -227,7 +234,7 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
     } else {
       setDragPos((p) => { const { [id]: _drop, ...rest } = p; return rest; });
     }
-  }, [edit, graph.nodes, rf, collapsed, persist]);
+  }, [edit, graph.nodes, rf, collapsed, persist, isMap]);
 
   const onConnect = useCallback((c: Connection) => {
     if (edit === undefined || c.source === c.target || c.source === UNPLACED_ID || c.target === UNPLACED_ID) return;
@@ -243,8 +250,8 @@ function CanvasInner({ graph, map, violations, view, scope, onOpen, highlightedI
     if (edit === undefined) return;
     ev.preventDefault();
     const cn = visRef.current.nodes.find((x) => x.id === n.id);
-    edit.onAddAt(cn !== undefined && n.id !== UNPLACED_ID && (cn.kind === 'frame' || cn.data.isBlock) ? n.id : undefined);
-  }, [edit]);
+    edit.onAddAt(cn !== undefined && n.id !== UNPLACED_ID && (cn.kind === 'frame' || cn.data.isBlock || isMap) ? n.id : undefined);
+  }, [edit, isMap]);
   const onPaneContextMenu = useCallback((ev: MouseEvent | React.MouseEvent) => {
     if (edit === undefined) return;
     ev.preventDefault();

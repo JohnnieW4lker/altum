@@ -5,6 +5,8 @@ import {
 } from '@altum/core';
 import { api } from '../../api';
 import { Markdown } from '../../ui/Markdown';
+import { PathsEditor } from '../architecture/PathsEditor';
+import { RulesEditor } from '../architecture/RulesEditor';
 
 /** Resolves to `false`/`null` (or rejects) when the write did not happen; the panel then keeps the user's draft. */
 export type ApplyOps = (ops: Op[]) => Promise<unknown>;
@@ -313,7 +315,15 @@ function NodePanel({ node, doc, archMap, onApply, onAddChild, onDelete, onPromot
         }}
       />
       <TextField label="Code ref" value={node.codeRef ?? ''} commit={(text) => set({ codeRef: text.trim() === '' ? null : text.trim() })} />
-      <DetailsEditor details={node.details} onCommit={(d) => set({ details: d })} />
+      {isMap ? (
+        <>
+          <PathsEditor paths={node.paths ?? []} onChange={(paths) => set({ paths: paths.length === 0 ? null : paths })} />
+          <RulesEditor
+            rules={node.rules ?? []} mapNodes={doc.nodes}
+            onChange={(rules) => set({ rules: rules.length === 0 ? null : rules })}
+          />
+        </>
+      ) : <DetailsEditor details={node.details} onCommit={(d) => set({ details: d })} />}
       <dl className="sp-meta">
         <div><dt>Created by</dt><dd>{node.createdBy}</dd></div>
         <div><dt>Updated by</dt><dd>{node.updatedBy}</dd></div>

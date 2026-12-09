@@ -201,3 +201,17 @@ export function mapView(map: ArchitectureMap, touchedBy: Record<string, string[]
     }));
   return { nodes, edges };
 }
+
+/** Map element id → branches (sorted, unique) of the given graphs that have a node under it (the element or a map descendant). */
+export function touchedBy(map: ArchitectureMap, graphs: BranchGraph[]): Record<string, string[]> {
+  const sets = new Map<string, Set<string>>();
+  for (const g of graphs) {
+    for (const n of Object.values(g.nodes)) {
+      for (const m of archAncestors(g, map, n.id)) {
+        if (!sets.has(m)) sets.set(m, new Set());
+        sets.get(m)!.add(g.branch);
+      }
+    }
+  }
+  return Object.fromEntries([...sets].map(([id, b]) => [id, [...b].sort()]));
+}

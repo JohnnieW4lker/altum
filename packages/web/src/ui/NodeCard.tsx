@@ -53,6 +53,9 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
         )}
       </div>
       {firstLine !== '' && <div className="node-card-desc">{firstLine}</div>}
+      {data.touchedBy !== undefined && data.touchedBy.length > 0 && (
+        <div className="node-card-touched">touched by: {data.touchedBy.join(', ')}</div>
+      )}
       {data.collapsed && data.hiddenCount !== undefined && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
       {!data.collapsed && classes > 0 && <div className="node-card-meta">{classes} {classes === 1 ? 'class' : 'classes'}</div>}
     </div>

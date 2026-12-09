@@ -127,3 +127,11 @@ html, body, #root { height: 100%; margin: 0; }
 .react-flow__edge.edge-diff-added .react-flow__edge-path { stroke: #2a9d5c; stroke-width: 3; }
 .react-flow__edge.edge-diff-changed .react-flow__edge-path { stroke: #f5a623; stroke-width: 3; }
 .react-flow__edge.edge-diff-removed .react-flow__edge-path { stroke: #e5484d; stroke-width: 2; stroke-dasharray: 4 3; opacity: 0.6; }
+
+/* architecture screen (Task 9) */
+.node-card-touched { font-size: 11px; opacity: 0.75; }
+.arch-style { padding: 4px 16px; font-size: 13px; }
+.arch-style textarea { font: inherit; width: 100%; box-sizing: border-box; }
+.sp-paths, .sp-rules { margin: 8px 0; }
+.sp-rules ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.sp-rule-text { flex: 1; overflow-wrap: anywhere; }

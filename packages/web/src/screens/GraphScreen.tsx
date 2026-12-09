@@ -1,11 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { CLASS_KINDS, SYSTEM_KINDS, type BranchGraph, type EdgeKind, type NodeKind, type Op } from '@altum/core';
-import { api, type ChildMode, type Chat, type GraphBundle } from '../api';
-import { highlightedIds } from '../model/changes';
-import { diffDocs, diffMarks, withGhosts } from '../model/diff';
-import { newElementId } from '../model/ids';
-import { createMutations } from '../model/mutations';
+import { CLASS_KINDS, SYSTEM_KINDS } from '@altum/core';
+import { api, type Chat, type GraphBundle } from '../api';
 import { subscribe, useOnline } from '../live';
 import { designPrompt } from '../model/prompts';
 import { parseBranch } from '../routes';
@@ -16,10 +12,11 @@ import { Breadcrumb } from './graph/Breadcrumb';
 import { AddNodeMenu } from './graph/AddNodeMenu';
 import { ChangesDrawer } from './graph/ChangesDrawer';
 import { HistoryDrawer, type PastView } from './graph/HistoryDrawer';
-import { Canvas, type CanvasEdit, type Selection } from './graph/Canvas';
+import { Canvas } from './graph/Canvas';
 import { DeleteDialog } from './graph/DeleteDialog';
 import { EdgeKindPicker } from './graph/EdgeKindPicker';
-import { deletePlan, isTextTarget, isUndoKey } from './graph/edit';
+import { deletePlan } from './graph/edit';
+import { useDocEditor } from './graph/useDocEditor';
 import { SidePanel } from './graph/SidePanel';
 import { scopeChain, type ViewName } from './graph/flow';
 import { Header, type PromptChat } from './graph/Header';
@@ -154,10 +151,6 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const [scope, setScope] = useState<string | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const closeToast = useCallback(() => setToast(null), []);
-  const onError = useCallback((m: string) => setToast(m), []);
-
   const chatKey = data === null ? '' : data.graph.chatIds.join(',');
   useEffect(() => {
     if (chatKey === '') { setChats([]); return; }
@@ -177,16 +170,14 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     [data, view, scope],
   );
 
-  // --- changes / history ---
-  const [drawer, setDrawer] = useState<'changes' | 'history' | null>(null);
-  const [past, setPast] = useState<PastView | null>(null);
-  const openDrawer = useCallback((d: 'changes' | 'history' | null) => { setDrawer(d); setPast(null); }, []);
-  const drawerRef = useRef(drawer);
-  drawerRef.current = drawer;
-  const viewing = past !== null;
-  const unseen = data?.unseen;
-  const highlights = useMemo(() => highlightedIds(unseen ?? []), [unseen]);
-  const changeCount = useMemo(() => (unseen ?? []).reduce((n, r) => n + r.changes.length, 0), [unseen]);
+  const defaultParent = view === 'class' ? scope : null;
+  const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent });
+  const {
+    toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
+    selected, setSelected, picker, setPicker, adding, setAdding, deleting, setDeleting, write, applyOps, requestDelete, edit,
+    submitAdd, submitEdge, submitDelete,
+  } = ed;
+  const shownGraph = ed.shownDoc;
   const promptChats = useMemo<PromptChat[]>(() => {
     const ids = data === null ? [] : data.graph.chatIds;
     return ids
@@ -194,108 +185,6 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
       .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.i - b.i))
       .map(({ id, title }) => ({ id, title }));
   }, [data, chats]);
-  const diff = useMemo(
-    () => (past !== null && past.diff && data !== null ? diffDocs(past.doc, data.graph) : null),
-    [past, data],
-  );
-  const marks = useMemo(() => (diff === null ? undefined : diffMarks(diff)), [diff]);
-  const shownGraph = useMemo<BranchGraph | null>(() => {
-    if (data === null) return null;
-    if (past === null) return data.graph;
-    if (diff !== null) return withGhosts(data.graph, past.doc, diff.removed);
-    return past.doc as BranchGraph;
-  }, [data, past, diff]);
-
-  // --- editing ---
-  const [selected, setSelected] = useState<Selection>(null);
-  const [picker, setPicker] = useState<{ from: string; to: string } | null>(null);
-  const [adding, setAdding] = useState<{ parentId: string | null } | null>(null);
-  const [deleting, setDeleting] = useState<{ id: string } | null>(null);
-  const dataRef = useRef(data);
-  dataRef.current = data;
-  const reloadRef = useRef(reload);
-  reloadRef.current = reload;
-  const mutations = useMemo(
-    () => createMutations(
-      { docType: 'graph', id: gid },
-      () => dataRef.current?.graph.revision ?? 0,
-      (m) => { setToast(m); void reloadRef.current(); },
-    ),
-    [gid],
-  );
-
-  /** Run a write, refresh the doc, and report whether it was applied (conflicts are toasted by the mutations layer). */
-  const write = useCallback(async (run: () => Promise<unknown>): Promise<boolean> => {
-    try {
-      const r = await run();
-      if (r === null) return false; // conflict: the mutations layer already toasted and reloaded
-      await reloadRef.current();
-      return true;
-    } catch (e) {
-      setToast(message(e));
-      return false;
-    }
-  }, []);
-  const applyOps = useCallback((ops: Op[]) => write(() => mutations.apply(ops)), [write, mutations]);
-
-  const defaultParent = view === 'class' ? scope : null;
-  const requestDelete = useCallback(() => {
-    const d = dataRef.current;
-    if (selected === null || d === null) return;
-    if (selected.kind === 'edge') {
-      setSelected(null);
-      void applyOps([{ op: 'removeEdge', id: selected.id }]);
-      return;
-    }
-    if (!Object.hasOwn(d.graph.nodes, selected.id)) return;
-    if (deletePlan(d.graph, selected.id).needsDialog) setDeleting({ id: selected.id });
-    else {
-      setSelected(null);
-      void write(() => mutations.remove([selected.id], 'cascade'));
-    }
-  }, [selected, applyOps, write, mutations]);
-
-  const dialogOpen = picker !== null || adding !== null || deleting !== null;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTextTarget(e.target) || dialogOpen || viewing) return;
-      if (isUndoKey(e)) {
-        e.preventDefault();
-        void write(() => mutations.undo());
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected !== null) {
-        e.preventDefault();
-        requestDelete();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dialogOpen, viewing, selected, mutations, write, requestDelete]);
-
-  const edit = useMemo<CanvasEdit>(() => ({
-    selected,
-    onSelect: setSelected,
-    onReparent: (id, parentId) => applyOps([{ op: 'updateNode', id, set: { parentId } }]),
-    onConnect: (from, to) => setPicker({ from, to }),
-    onAddChild: (id) => setAdding({ parentId: id }),
-    onAddAt: (parentId) => setAdding({ parentId: parentId ?? defaultParent }),
-  }), [selected, applyOps, defaultParent]);
-
-  const submitAdd = async (parentId: string | null, kind: NodeKind, name: string) => {
-    if (data === null) return;
-    const id = newElementId(name, new Set(Object.keys(data.graph.nodes)));
-    setAdding(null);
-    const ok = await applyOps([{ op: 'addNode', node: { id, kind, name, ...(parentId !== null ? { parentId } : {}) } }]);
-    if (ok) setSelected({ kind: 'node', id });
-  };
-  const submitEdge = async (from: string, to: string, kind: EdgeKind) => {
-    setPicker(null);
-    await applyOps([{ op: 'addEdge', edge: { from, to, kind } }]);
-  };
-  const submitDelete = async (id: string, mode: ChildMode) => {
-    setDeleting(null);
-    setSelected(null);
-    await write(() => mutations.remove([id], mode));
-  };
   const promote = async (id: string) => { await write(() => api.promote(gid, [id])); };
 
   if (data === null) {
@@ -348,7 +237,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onSelect={(id, target) => {
               if (target === 'node' ? Object.hasOwn(graph.nodes, id) : Object.hasOwn(graph.edges, id)) setSelected({ kind: target, id });
             }}
-            onSeen={() => { setDrawer(null); void reload(); }}
+            onSeen={() => { openDrawer(null); void reload(); }}
             onClose={() => openDrawer(null)}
           />
         )}
