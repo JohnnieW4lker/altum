@@ -2,7 +2,7 @@
 
 Altum is a local daemon and MCP server. AI coding agents use it to build a per-repo architecture map and per-branch proposal graphs (blocks, classes, edges, statuses) that you review before and while the code is written.
 
-Status: the daemon, MCP server and REST/WebSocket API are done. The web UI is not built yet (Plan 2); `altum open` currently shows a placeholder page. Use the text outline (`graph_render_text`) to review designs for now.
+Status: the daemon, MCP server, REST/WebSocket API and web UI are done. `altum open` opens the UI; the text outline (`graph_render_text`) remains available for agents.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ npm install && npm run build && npm link -w @altum/server
 ```sh
 altum start --detach   # start the daemon in the background (default port 7420)
 altum status           # show whether it is running
-altum open             # open the UI in your browser (placeholder page for now)
+altum open             # open the web UI in your browser
 altum stop             # stop the daemon
 ```
 
@@ -61,5 +61,25 @@ Tell the agent: *use altum*.
 
 1. The agent registers the conversation (`chat_start`) and, once per repo, maps the architecture (layers, modules, rules).
 2. It designs the change as a graph on the current branch (`graph_create`, `graph_apply`). Several chats on the same branch share one graph.
-3. You review the design in the UI (later) or via the outline text, and edit it; the agent sees your edits (`graph_changes`).
+3. You review the design in the web UI (see below) or via the outline text, and edit it; the agent sees your edits (`graph_changes`).
 4. The agent implements and reports progress with `node_set_status` (in-progress, done, missing).
+
+## Using the web UI
+
+`altum open` opens it (the daemon serves the built `packages/web/dist`, so run `npm run build` first). Changes made by agents appear live; no reload needed.
+
+- **Home**: your projects and chats. Each chat shows its branch, client and a link to the branch graph. Filter by project, client, branch, graph state or search text. A dot marks changes you have not seen yet. A project without an architecture map offers a "Copy map prompt" button to paste to your agent.
+- **Graph screen** (one per branch): the System view shows layers, modules and blocks; the Class view shows classes, interfaces and methods. Click an element to edit it in the side panel (Name commits on Enter or blur), add or delete nodes, and draw edges. Elements changed since you last looked are highlighted. "N changes" opens the list of what others changed and "mark seen" clears it; History lets you browse and diff earlier revisions read-only.
+- **Architecture screen**: the per-repo map of layers, modules, paths and dependency rules the graphs are checked against.
+- **Copy prompts**: "Implement" and "Review my edits" in the graph header copy a ready-made prompt, naming the branch and chat, to paste to the agent.
+
+UI development: `npm run dev:web` starts Vite on http://localhost:5173 and proxies `/api` to a running daemon (port 7420, or set `ALTUM_PORT`).
+
+## Tests
+
+```sh
+npm test       # unit and integration tests (vitest)
+npm run e2e    # browser smoke (Playwright); first run: npx playwright install chromium
+```
+
+`npm run e2e` starts its own daemon on a free port with a temporary `ALTUM_HOME` and a temporary git repo, and needs `npm run build` first.
