@@ -199,6 +199,28 @@ describe('collapseModel in flow mode', () => {
   });
 });
 
+describe('toFlowEdge flow styling', () => {
+  it('a step arrow is thick, coloured, with a coloured arrow', () => {
+    const f = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#e5484d', flow: 'x', stepNumbers: ['1'] }));
+    expect(f.style).toMatchObject({ stroke: '#e5484d', strokeWidth: 2.5 });
+    expect(f.markerEnd).toMatchObject({ color: '#e5484d' });
+    expect(f.className).toContain('edge-step');
+  });
+  it('a helper line is dotted, thin, grey and has no arrow', () => {
+    const f = toFlowEdge(e({ id: 'h', from: 'a', to: 'b', variant: 'helper', kinds: [] }));
+    expect(f.style).toMatchObject({ strokeWidth: 1, strokeDasharray: '2 4' });
+    expect(f.markerEnd).toBeUndefined();
+    expect(f.className).toContain('edge-helper');
+  });
+  it('violating and removed still apply to a step arrow', () => {
+    const v = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', violating: true }));
+    expect(v.style).toMatchObject({ stroke: '#e5484d', strokeDasharray: '6 4' });
+    const r = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', status: 'removed' }), 'edge-diff-removed');
+    expect(r.className).toContain('edge-removed');
+    expect(r.className).toContain('edge-diff-removed');
+  });
+});
+
 describe('scopeChain', () => {
   const map = mkMap([{ id: 'domain', kind: 'layer', name: 'Domain' }, { id: 'orders', kind: 'module', name: 'Orders', parentId: 'domain' }]);
   const graph = mkGraph([{ id: 'pay', kind: 'block', name: 'Payment integration', parentId: 'arch:orders' }]);

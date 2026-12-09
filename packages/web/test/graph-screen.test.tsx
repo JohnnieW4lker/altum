@@ -457,4 +457,37 @@ describe('useGraphDoc', () => {
     await act(async () => { resolveFirst(bundle(3)); });
     expect(screen.getByText('rev:7')).toBeTruthy();
   });
+
+  describe('flow mode', () => {
+    const flowBundle = (): GraphBundle => {
+      const b = bundle();
+      b.graph.nodes.Mailer = { ...b.graph.nodes.PlaceOrder, id: 'Mailer', name: 'Mailer' };
+      b.graph.nodes.Audit = { ...b.graph.nodes.PlaceOrder, id: 'Audit', name: 'Audit' };
+      const base = { ...b.graph.edges.e2, status: 'proposed' as const };
+      b.graph.edges.f1 = { ...base, id: 'f1', from: 'PlaceOrder', to: 'Mailer', kind: 'flow', flow: 'checkout', label: 'place' } as never;
+      b.graph.edges.f2 = { ...base, id: 'f2', from: 'Mailer', to: 'Audit', kind: 'flow', flow: 'refund', label: 'mail' } as never;
+      return b;
+    };
+    const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+
+    it('no picker and no role classes without flow steps', async () => {
+      renderScreen();
+      await screen.findByText('PlaceOrder');
+      expect(screen.queryByRole('combobox', { name: 'Flow' })).toBeNull();
+      expect(document.querySelector('.role-main, .role-helper')).toBeNull();
+    });
+
+    it('shows the picker; choosing a flow recomputes main and helper', async () => {
+      h.graph.mockResolvedValue(flowBundle());
+      renderScreen();
+      const picker = await screen.findByRole('combobox', { name: 'Flow' });
+      expect([...(picker as HTMLSelectElement).options].map((o) => o.text)).toEqual(['All flows', 'checkout', 'refund']);
+      await waitFor(() => expect(node('Mailer').querySelector('.role-main')).not.toBeNull());
+      expect(node('PlaceOrder').querySelector('.role-main')).not.toBeNull();
+      await userEvent.selectOptions(picker, 'refund');
+      await waitFor(() => expect(node('PlaceOrder').querySelector('.role-helper')).not.toBeNull());
+      expect(node('Mailer').querySelector('.role-main')).not.toBeNull();
+      expect(within(node('Audit')).getByLabelText('step 1')).toBeTruthy();
+    });
+  });
 });

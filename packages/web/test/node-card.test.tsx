@@ -98,4 +98,28 @@ describe('Markdown', () => {
     expect(screen.getByText('bold').tagName).toBe('STRONG');
     expect(document.getElementById('raw')).toBeNull();
   });
+
+  it('a main class has role-main and a step badge; a helper has role-helper', () => {
+    const { unmount } = render(<NodeCard data={data({ role: 'main', steps: ['1', '3a'] })} />);
+    expect(card().classList.contains('role-main')).toBe(true);
+    expect(screen.getByLabelText('steps 1, 3a').textContent).toBe('1, 3a');
+    unmount();
+    render(<NodeCard data={data({ role: 'helper' })} />);
+    expect(card().classList.contains('role-helper')).toBe(true);
+    expect(screen.queryByLabelText(/^steps?\b/)).toBeNull();
+  });
+
+  it('a single step reads "step 2"; frames never show a badge or role class', () => {
+    const { unmount } = render(<NodeCard data={data({ role: 'main', steps: ['2'] })} />);
+    expect(screen.getByLabelText('step 2')).toBeTruthy();
+    unmount();
+    render(<NodeCard data={data({ role: 'main', steps: ['2'], frame: true })} />);
+    expect(screen.queryByLabelText(/^step/)).toBeNull();
+    expect(card().classList.contains('role-main')).toBe(false);
+  });
+
+  it('a closed box summary lists step numbers', () => {
+    render(<NodeCard data={data({ collapsed: true, hiddenCount: 2, summary: { classes: 2, changed: 0, steps: ['2', '3a'] } })} />);
+    expect(screen.getByText('steps 2, 3a')).toBeTruthy();
+  });
 });

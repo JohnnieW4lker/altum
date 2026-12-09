@@ -147,6 +147,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const { data, error, reload } = useGraphDoc(gid);
   const online = useOnline();
   const [focus, setFocus] = useState<string | null>(null);
+  const [flow, setFlow] = useState<string | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [busy, setBusy] = useState(false);
   const chatKey = data === null ? '' : data.graph.chatIds.join(',');
@@ -231,7 +232,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           </div>
         ) : (
           <Canvas
-            graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId}
+            graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow}
             onOpen={setFocus} onError={onError} {...(viewing ? { readOnly: true, ...(marks !== undefined ? { diffMarks: marks } : {}) } : { edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef })}
           />
         )}

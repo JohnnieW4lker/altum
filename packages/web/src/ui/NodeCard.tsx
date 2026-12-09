@@ -8,7 +8,7 @@ export type NodeCardData = CanvasNode['data'] & {
   /** Descendants hidden by collapsing this node. */
   hiddenCount?: number;
   /** Closed box: hidden class-level descendants and how many hidden descendants have an unseen change. */
-  summary?: { classes: number; changed: number };
+  summary?: { classes: number; changed: number; steps?: string[] };
   onToggleCollapse?: () => void;
   onOpen?: () => void;
   /** Editing: shows a button that adds a child under this block. */
@@ -23,13 +23,18 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
   const cls = [
     'node-card', `status-${data.status}`, data.isBlock ? 'block' : '', data.frame ? 'frame' : '',
     data.dimmed ? 'dimmed' : '', highlighted ? 'highlighted' : '', removed ? 'removed' : '', data.diff !== undefined ? `diff-${data.diff}` : '',
+    data.role !== undefined && !data.frame ? `role-${data.role}` : '',
   ].filter(Boolean).join(' ');
   const classes = data.hiddenClassCount;
+  const stepNums = data.role === 'main' && !data.frame ? data.steps ?? [] : [];
   return (
     <div className={cls} onDoubleClick={data.onOpen}>
       <div className="node-card-head">
         <KindIcon kind={data.nodeKind} />
         <span className="node-card-name" style={removed ? { textDecoration: 'line-through' } : undefined}>{data.name}</span>
+        {stepNums.length > 0 && (
+          <span className="node-card-badge" aria-label={`${stepNums.length === 1 ? 'step' : 'steps'} ${stepNums.join(', ')}`}>{stepNums.join(', ')}</span>
+        )}
         {data.progress !== null && data.progress.total > 0 && (
           <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>
         )}
@@ -65,6 +70,9 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
           {data.summary.classes > 0
             ? <div className="node-card-meta">{data.summary.classes} {data.summary.classes === 1 ? 'class' : 'classes'}</div>
             : data.hiddenCount !== undefined && data.hiddenCount > 0 && <div className="node-card-meta">{data.hiddenCount} hidden</div>}
+          {data.summary.steps !== undefined && data.summary.steps.length > 0 && (
+            <div className="node-card-meta">{data.summary.steps.length === 1 ? 'step' : 'steps'} {data.summary.steps.join(', ')}</div>
+          )}
           {data.summary.changed > 0 && <div className="node-card-meta node-card-changed">{data.summary.changed} changed</div>}
         </>
       )}

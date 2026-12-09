@@ -16,14 +16,23 @@ export function edgeLabel(e: CanvasEdge): string {
 
 export function toFlowEdge(e: CanvasEdge, extraClass = ''): Edge {
   const removed = e.status === 'removed';
-  const classes = [e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass].filter(Boolean).join(' ');
+  const step = e.variant === 'step';
+  const helper = e.variant === 'helper';
+  const classes = [
+    step ? 'edge-step' : '', helper ? 'edge-helper' : '', e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass,
+  ].filter(Boolean).join(' ');
+  const stroke = step && e.color !== undefined ? e.color : undefined;
+  const style = e.violating
+    ? { stroke: '#e5484d', strokeDasharray: '6 4', ...(step ? { strokeWidth: 2.5 } : {}) }
+    : removed
+      ? { strokeDasharray: '2 3', opacity: 0.5, ...(step ? { strokeWidth: 2.5 } : {}) }
+      : step ? { ...(stroke !== undefined ? { stroke } : {}), strokeWidth: 2.5 }
+        : helper ? { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4' } : undefined;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
     ...(classes !== '' ? { className: classes } : {}),
-    markerEnd: { type: MarkerType.ArrowClosed },
-    ...(e.violating
-      ? { style: { stroke: '#e5484d', strokeDasharray: '6 4' } }
-      : removed ? { style: { strokeDasharray: '2 3', opacity: 0.5 } } : {}),
+    ...(helper ? {} : { markerEnd: { type: MarkerType.ArrowClosed, ...(stroke !== undefined && !e.violating ? { color: stroke } : {}) } }),
+    ...(style !== undefined ? { style } : {}),
     ...(removed ? { labelStyle: { textDecoration: 'line-through' } } : {}),
   };
 }

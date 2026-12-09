@@ -14,6 +14,7 @@ import { reparentTarget } from './edit';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
+const HELPER = { width: 170, height: 61 }; // ~0.85 of LEAF: flow-mode helper classes
 const FRAME = { width: 220, height: 120 };
 const DRILLABLE = new Set(['block', 'module', 'layer', 'container', 'system']);
 const EMPTY: ReadonlySet<string> = new Set();
@@ -31,7 +32,7 @@ function FlowNode({ data }: NodeProps<Node<FlowData>>) {
 }
 const nodeTypes = { card: FlowNode };
 
-const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? LEAF : FRAME);
+const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;
@@ -77,6 +78,9 @@ export interface CanvasProps {
   /** Architecture map only: map id → branches whose active graphs touch it. */
   touchedBy?: Record<string, string[]>;
   onOpen: (id: string) => void;
+  /** Flow mode: the selected flow (null = all flows) and its setter; the picker shows only in flow mode. */
+  flow?: string | null;
+  onFlow?: (name: string | null) => void;
   /** Node ids to render with the `highlighted` class (changes drawer, Task 8). */
   highlightedIds?: ReadonlySet<string>;
   /** Diff mode: element id → how it differs from the viewed revision. */
@@ -87,7 +91,7 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, highlightedIds, diffMarks, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
@@ -100,8 +104,8 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     [graph.layout, overrides, key],
   );
   const model = useMemo(
-    () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {}) : canvasView(graph, map, violations)),
-    [graph, map, violations, touchedBy],
+    () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {}) : canvasView(graph, map, violations, { flow })),
+    [graph, map, violations, touchedBy, flow],
   );
   // The past view has no unseen set; its diff marks play that role so a ghost is never hidden in a closed box.
   const changed = useMemo<ReadonlySet<string>>(
@@ -150,7 +154,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const [spacing, setSpacing] = useState<Spacing>(loadSpacing);
   const gap = SPACING[spacing];
   const sig = useMemo(
-    () => JSON.stringify([key, gap, vis.nodes.map((n) => [n.id, n.parentId, n.kind]), vis.edges.map((e) => [e.from, e.to])]),
+    () => JSON.stringify([key, gap, vis.nodes.map((n) => [n.id, n.parentId, n.kind, n.data.role]), vis.edges.map((e) => [e.from, e.to, e.variant])]),
     [key, gap, vis],
   );
   const visRef = useRef(vis);
@@ -325,7 +329,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
           ...(outside.has(n.id) ? { className: 'dimmed-out' } : {}),
           data: {
             ...n.data, frame, collapsed: isCollapsed,
-            ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0, summary: vis.summary.get(n.id) ?? { classes: 0, changed: 0 } } : {}),
+            ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0, summary: vis.summary.get(n.id) ?? { classes: 0, changed: 0, steps: [] } } : {}),
             ...(canCollapse ? { onToggleCollapse: () => toggleCollapse(n.id) } : {}),
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
             ...(edit !== undefined && (n.data.isBlock || isMap) ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
@@ -422,6 +426,18 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   return (
     <div className="graph-canvas">
       <div className="canvas-tools">
+        {model.mode === 'flows' && !isMap && (
+          <label className="canvas-flow">Flow{' '}
+            <select
+              value={flow !== null && model.flows.includes(flow) ? flow : ''}
+              title="Show every flow or only one."
+              onChange={(ev) => onFlow?.(ev.target.value === '' ? null : ev.target.value)}
+            >
+              <option value="">All flows</option>
+              {model.flows.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </label>
+        )}
         <label className="canvas-spacing">Spacing{' '}
         <select
           value={spacing}
