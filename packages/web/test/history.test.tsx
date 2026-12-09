@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangeRecord } from '@altum/core';
@@ -8,10 +8,11 @@ import type { Chat, GraphBundle, ProjectEntry } from '../src/api';
 
 const h = vi.hoisted(() => ({
   projects: vi.fn(), graph: vi.fn(), chats: vi.fn(), layout: vi.fn(), history: vi.fn(), docAt: vi.fn(), seen: vi.fn(),
+  graphOps: vi.fn(), graphDelete: vi.fn(),
 }));
 vi.mock('../src/api', async (orig) => ({
   ...(await orig<typeof import('../src/api')>()),
-  api: { projects: h.projects, graph: h.graph, chats: h.chats, layout: h.layout, history: h.history, docAt: h.docAt, seen: h.seen },
+  api: { projects: h.projects, graph: h.graph, chats: h.chats, layout: h.layout, history: h.history, docAt: h.docAt, seen: h.seen, graphOps: h.graphOps, graphDelete: h.graphDelete },
 }));
 vi.mock('../src/live', () => ({ subscribe: () => () => {}, useOnline: () => true }));
 
@@ -151,6 +152,54 @@ describe('GraphScreen changes', () => {
     expect(container.querySelectorAll('.node-card.diff-removed').length).toBe(1);
     fireEvent.click(screen.getByRole('button', { name: 'Back to current' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add node' })).toBeTruthy());
+  });
+});
+
+describe('read-only past view', () => {
+  it('a revision fetch that resolves after closing the drawer does not strand the canvas read-only', async () => {
+    h.graph.mockResolvedValue(bundle([]));
+    let resolveDoc: (d: unknown) => void = () => {};
+    h.docAt.mockReturnValue(new Promise((r) => { resolveDoc = r; }));
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await act(async () => { resolveDoc(mk(3)); });
+    expect(screen.queryByText(/read-only/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add node' })).toBeTruthy();
+  });
+
+  it('blocks delete, undo, side panel and dragging while viewing a past revision', async () => {
+    h.graph.mockResolvedValue(bundle([]));
+    h.graphDelete.mockResolvedValue({ revision: 6, warnings: [], violations: [] });
+    h.docAt.mockResolvedValue(mk(3));
+    const { container } = renderScreen();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Class' }));
+    // Build an undo entry with a real delete first, so Cmd+Z would have something to undo.
+    fireEvent.click(await screen.findByText('Beta'));
+    await screen.findByRole('complementary', { name: 'Details' });
+    fireEvent.keyDown(window, { key: 'Delete' });
+    await waitFor(() => expect(h.graphDelete).toHaveBeenCalledTimes(1));
+    fireEvent.click(await screen.findByText('Beta'));
+    await screen.findByRole('complementary', { name: 'Details' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    await screen.findByText('Viewing revision 3 — read-only');
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+
+    h.history.mockClear();
+    fireEvent.keyDown(window, { key: 'Delete' });
+    fireEvent.keyDown(window, { key: 'Backspace' });
+    await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+    fireEvent.click(await screen.findByText('Alpha'));
+    expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
+    expect(h.graphDelete).toHaveBeenCalledTimes(1);
+    expect(h.graphOps).not.toHaveBeenCalled();
+    expect(h.history).not.toHaveBeenCalled();
+    expect(container.querySelectorAll('.react-flow__node.draggable').length).toBe(0);
+    expect(h.layout).not.toHaveBeenCalled();
   });
 });
 

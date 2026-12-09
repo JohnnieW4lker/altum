@@ -181,6 +181,8 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const [drawer, setDrawer] = useState<'changes' | 'history' | null>(null);
   const [past, setPast] = useState<PastView | null>(null);
   const openDrawer = useCallback((d: 'changes' | 'history' | null) => { setDrawer(d); setPast(null); }, []);
+  const drawerRef = useRef(drawer);
+  drawerRef.current = drawer;
   const viewing = past !== null;
   const unseen = data?.unseen;
   const highlights = useMemo(() => highlightedIds(unseen ?? []), [unseen]);
@@ -351,7 +353,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           />
         )}
         {drawer === 'history' && (
-          <HistoryDrawer docType="graph" id={gid} current={graph} onView={setPast} onClose={() => openDrawer(null)} />
+          <HistoryDrawer docType="graph" id={gid} current={graph} onView={(v) => { if (drawerRef.current === 'history') setPast(v); }} onClose={() => openDrawer(null)} />
         )}
         {!viewing && selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
           <SidePanel

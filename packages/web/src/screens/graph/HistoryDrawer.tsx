@@ -18,6 +18,9 @@ export function HistoryDrawer({ docType, id, current, onView, onClose }: {
   const diffRef = useRef(diff);
   diffRef.current = diff;
 
+  // Drop any in-flight revision fetch when the drawer goes away, so a late response can't leave the canvas read-only.
+  useEffect(() => () => { latest.current++; }, []);
+
   useEffect(() => {
     let live = true;
     setRecords(null);
