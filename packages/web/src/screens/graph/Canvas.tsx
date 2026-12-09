@@ -17,7 +17,7 @@ import { reparentTarget } from './edit';
 import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, layoutGeometry, obstacleIndex } from './routing';
-import { collapseModel, edgeFocusClass, edgeMarkClasses, helperFocusClass, stepFocusClass, toFlowEdge } from './flow';
+import { collapseModel, edgeFocusClass, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
 const HELPER = { width: 170, height: 61 }; // ~0.85 of LEAF: flow-mode helper classes
@@ -38,7 +38,7 @@ function FlowNode({ data }: NodeProps<Node<FlowData>>) {
 }
 const nodeTypes = { card: FlowNode };
 const edgeTypes = { floating: FloatingEdge };
-/** Colour of the steps touching the selected box (matches `.edge-step-focus` in styles.css). */
+/** Colour of the selected line and of the steps touching the selected box (`.edge-selected`, `.edge-step-focus`). */
 const STEP_FOCUS = '#4ade80';
 
 export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
@@ -405,6 +405,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
   const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
+  const selectedEdge = edit?.selected?.kind === 'edge' ? edit.selected.id : null;
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
     const offsets = pairOffsets(drawn);
@@ -428,21 +429,21 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (selectedId === null) return routedEdges;
+    if (selectedId === null && selectedEdge === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
       if (e === undefined) return r;
-      const step = stepFocusClass(e, selectedId);
-      const cls = [step, helperFocusClass(e, helperFocus)].filter(Boolean).join(' ');
+      const green = [stepFocusClass(e, selectedId), edgeSelectedClass(e, selectedEdge)].filter(Boolean).join(' ');
+      const cls = [green, helperFocusClass(e, helperFocus)].filter(Boolean).join(' ');
       if (cls === '') return r;
       return {
         ...r,
         className: [r.className, cls].filter(Boolean).join(' '),
-        ...(step !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
+        ...(green !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
       };
     });
-  }, [routedEdges, vis.edges, selectedId, helperFocus]);
+  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
@@ -502,8 +503,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     edit?.onSelect(Object.hasOwn(graph.nodes, n.id) ? { kind: 'node', id: n.id } : null);
   }, [edit, graph.nodes]);
   const onEdgeClick = useCallback((_: unknown, e: Edge) => {
-    edit?.onSelect(Object.hasOwn(graph.edges, e.id) ? { kind: 'edge', id: e.id } : null);
-  }, [edit, graph.edges]);
+    // A merged arrow or dotted helper line selects the graph edge it stands for.
+    const drawn = vis.edges.find((x) => x.id === e.id);
+    const id = drawn !== undefined ? selectableEdgeId(drawn, new Set(Object.keys(graph.edges))) : Object.hasOwn(graph.edges, e.id) ? e.id : null;
+    edit?.onSelect(id !== null ? { kind: 'edge', id } : null);
+  }, [edit, graph.edges, vis.edges]);
   const onNodeContextMenu = useCallback((ev: React.MouseEvent, n: Node) => {
     if (edit === undefined) return;
     ev.preventDefault();

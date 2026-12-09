@@ -78,6 +78,18 @@ export function helperFocusClass(e: CanvasEdge, selected: string | null): string
   return e.from === selected || e.to === selected ? 'edge-helper-focus' : 'edge-helper-faded';
 }
 
+/** The selected graph edge's line: its own arrow, or a merged arrow / helper line standing for it (`memberIds`). */
+export function edgeSelectedClass(e: CanvasEdge, selectedEdge: string | null): string {
+  if (selectedEdge === null) return '';
+  return e.id === selectedEdge || (e.memberIds ?? []).includes(selectedEdge) ? 'edge-selected' : '';
+}
+
+/** The graph edge a click on a drawn line selects: the line itself, else the first member it stands for, else none. */
+export function selectableEdgeId(e: CanvasEdge, graphEdgeIds: ReadonlySet<string>): string | null {
+  if (graphEdgeIds.has(e.id)) return e.id;
+  return (e.memberIds ?? []).find((id) => graphEdgeIds.has(id)) ?? null;
+}
+
 /** Step focus: with a class (or closed box) selected, the flow steps starting or ending at it are drawn green. */
 export function stepFocusClass(e: CanvasEdge, selected: string | null): string {
   return e.variant === 'step' && selected !== null && (e.from === selected || e.to === selected) ? 'edge-step-focus' : '';

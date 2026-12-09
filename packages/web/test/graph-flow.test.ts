@@ -5,7 +5,7 @@ import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
 import { ancestorSets, assignLanes, blocksStraight, detourRoute, obstacleIndex, obstaclesFor, layoutGeometry, segmentHitsRect, type Rect as R } from '../src/screens/graph/routing';
 import { facingSides, labelFraction, pairIndexes, pairOffsets, pointOnCubic } from '../src/screens/graph/floating';
-import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, helperFocusClass, scopeChain, stepFocusClass, toFlowEdge } from '../src/screens/graph/flow';
+import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, edgeSelectedClass, helperFocusClass, scopeChain, selectableEdgeId, stepFocusClass, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
   id, kind, ...(parentId !== undefined ? { parentId } : {}),
@@ -228,6 +228,29 @@ describe('toFlowEdge flow styling', () => {
     // after the highlight/diff rules, so a change mark never paints a helper line like a step
     expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-highlighted .react-flow__edge-path'));
     expect(css.indexOf('.edge-helper .react-flow__edge-path')).toBeGreaterThan(css.indexOf('.edge-diff-removed .react-flow__edge-path'));
+  });
+  it('a selected line is highlighted, including a merged arrow or helper line standing for it', () => {
+    const s1 = e({ id: 's1', from: 'a', to: 'b', variant: 'step' });
+    const agg = e({ id: 'agg:step:x', from: 'a', to: 'b', variant: 'step', memberIds: ['s2', 's3'] });
+    const h = e({ id: 'helper:r->a', from: 'r', to: 'a', variant: 'helper', kinds: [], memberIds: ['r1', 'r2'] });
+    const rel = e({ id: 'r9', from: 'a', to: 'b' });
+    expect(edgeSelectedClass(s1, 's1')).toBe('edge-selected');
+    expect(edgeSelectedClass(agg, 's3')).toBe('edge-selected');
+    expect(edgeSelectedClass(h, 'r2')).toBe('edge-selected');
+    expect(edgeSelectedClass(rel, 'r9')).toBe('edge-selected');
+    expect(edgeSelectedClass(s1, 's2')).toBe('');
+    expect(edgeSelectedClass(s1, null)).toBe('');
+    // clicking a drawn line selects the graph edge it stands for
+    const known = new Set(['s1', 's2', 'r1', 'r9']);
+    expect(selectableEdgeId(s1, known)).toBe('s1');
+    expect(selectableEdgeId(agg, known)).toBe('s2');
+    expect(selectableEdgeId(h, known)).toBe('r1');
+    expect(selectableEdgeId(e({ id: 'x', from: 'a', to: 'b' }), known)).toBeNull();
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const rule = /\.edge-selected \.react-flow__edge-path\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(rule).toMatch(/stroke:\s*#4ade80/);
+    expect(rule).toMatch(/stroke-dasharray:\s*none/);
+    expect(css.lastIndexOf('.edge-selected')).toBeGreaterThan(css.indexOf('.edge-helper.edge-helper-faded'));
   });
   it('clicking a class turns the flow steps touching it green, on top of any mark', () => {
     const s1 = e({ id: 's1', from: 'svc', to: 'x', variant: 'step' });
