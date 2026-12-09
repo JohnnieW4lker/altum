@@ -153,6 +153,20 @@ describe('GraphScreen changes', () => {
   });
 });
 
+describe('flow picker in the past view', () => {
+  it('shows the Flow picker for a past revision that has flow steps', async () => {
+    h.graph.mockResolvedValue(bundle([]));
+    const old = mk(2);
+    old.edges.f1 = { ...old.edges.e1, id: 'f1', kind: 'flow', flow: 'checkout' } as never;
+    h.docAt.mockResolvedValue(old);
+    renderScreen();
+    fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
+    await screen.findByText('Viewing revision 3 — read-only');
+    expect(await screen.findByRole('combobox', { name: 'Flow' })).toBeTruthy();
+  });
+});
+
 describe('read-only past view', () => {
   it('a focus that exists now but not in the viewed revision dims nothing and shows no breadcrumb', async () => {
     const cur = mkGraph([

@@ -11,6 +11,8 @@ import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpaci
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
+import { FloatingEdge } from './FloatingEdge';
+import { pairOffsets } from './floating';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
@@ -31,8 +33,9 @@ function FlowNode({ data }: NodeProps<Node<FlowData>>) {
   );
 }
 const nodeTypes = { card: FlowNode };
+const edgeTypes = { floating: FloatingEdge };
 
-const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
+export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;
@@ -340,10 +343,13 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       });
   }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
 
-  const builtEdges = useMemo(() => (merged === null ? null : vis.edges.map((e) => {
+  const builtEdges = useMemo(() => (merged === null ? null : (() => {
+    const offsets = pairOffsets(vis.edges.filter((x) => x.variant !== undefined));
+    return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
-    return toFlowEdge(e, extra);
-  })), [merged, vis.edges, diffMarks, highlightedIds, outside]);
+    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0);
+    });
+  })()), [merged, vis.edges, diffMarks, highlightedIds, outside]);
 
   // While a new auto-layout is computing, keep showing the previous frame of this view instead of unmounting the
   // canvas (which would reset the viewport).
@@ -452,7 +458,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         {!readOnly && <button type="button" onClick={() => { void tidy(); }}>Tidy</button>}
       </div>
       <ReactFlow
-        key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes}
+        key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         nodesDraggable={edit !== undefined} nodesConnectable={edit !== undefined}
         deleteKeyCode={null} zoomOnDoubleClick={false} fitView minZoom={0.1}
         onNodesChange={onNodesChange}

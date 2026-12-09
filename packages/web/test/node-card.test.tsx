@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CanvasNode } from '../src/model/canvas';
@@ -121,5 +123,10 @@ describe('Markdown', () => {
   it('a closed box summary lists step numbers', () => {
     render(<NodeCard data={data({ collapsed: true, hiddenCount: 2, summary: { classes: 2, changed: 0, steps: ['2', '3a'] } })} />);
     expect(screen.getByText('steps 2, 3a')).toBeTruthy();
+  });
+
+  it('the step badge never shrinks (the class name truncates instead)', () => {
+    const css = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    expect(css).toMatch(/\.node-card-badge\s*\{[^}]*flex-shrink:\s*0/);
   });
 });

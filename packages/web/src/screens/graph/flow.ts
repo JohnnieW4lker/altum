@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { MarkerType, type Edge } from '@xyflow/react';
 import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core';
 import { compareStepNumbers, type CanvasEdge, type CanvasModel, type CanvasNode } from '../../model/canvas';
@@ -14,26 +15,36 @@ export function edgeLabel(e: CanvasEdge): string {
   return e.label !== undefined && e.label !== '' ? `${base} · ${e.label}` : base;
 }
 
-export function toFlowEdge(e: CanvasEdge, extraClass = ''): Edge {
+/**
+ * `offset`: lateral shift (px) separating arrows between the same two boxes (see `pairOffsets`). A step's colour is
+ * carried in `--flow-color` (stroke is set in CSS) so highlight, diff and removed rules can override it.
+ */
+export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0): Edge {
   const removed = e.status === 'removed';
   const step = e.variant === 'step';
   const helper = e.variant === 'helper';
   const classes = [
     step ? 'edge-step' : '', helper ? 'edge-helper' : '', e.violating ? 'edge-violating' : '', removed ? 'edge-removed' : '', extraClass,
   ].filter(Boolean).join(' ');
-  const stroke = step && e.color !== undefined ? e.color : undefined;
+  const color = step && e.color !== undefined ? e.color : undefined;
   const style = e.violating
     ? { stroke: '#e5484d', strokeDasharray: '6 4', ...(step ? { strokeWidth: 2.5 } : {}) }
     : removed
       ? { strokeDasharray: '2 3', opacity: 0.5, ...(step ? { strokeWidth: 2.5 } : {}) }
-      : step ? { ...(stroke !== undefined ? { stroke } : {}), strokeWidth: 2.5 }
+      : step ? { strokeWidth: 2.5 }
         : helper ? { stroke: '#9aa0a6', strokeWidth: 1, strokeDasharray: '2 4' } : undefined;
+  const withVar: CSSProperties | undefined = step && color !== undefined ? { ...(style ?? {}), ['--flow-color' as string]: color } : style;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
+    ...(step || helper ? { type: 'floating', data: { offset } } : {}),
     ...(classes !== '' ? { className: classes } : {}),
-    ...(helper ? {} : { markerEnd: { type: MarkerType.ArrowClosed, ...(stroke !== undefined && !e.violating ? { color: stroke } : {}) } }),
-    ...(style !== undefined ? { style } : {}),
-    ...(removed ? { labelStyle: { textDecoration: 'line-through' } } : {}),
+    ...(helper ? {} : { markerEnd: { type: MarkerType.ArrowClosed, ...(color !== undefined && !e.violating ? { color } : {}) } }),
+    ...(withVar !== undefined ? { style: withVar } : {}),
+    ...(step ? {
+      labelShowBg: true, labelBgPadding: [6, 3] as [number, number], labelBgBorderRadius: 8,
+      labelBgStyle: { fill: '#16181d', stroke: color ?? '#8a8f98', strokeWidth: 1.5 },
+      labelStyle: { fill: '#fff', ...(removed ? { textDecoration: 'line-through' } : {}) },
+    } : removed ? { labelStyle: { textDecoration: 'line-through' } } : {}),
   };
 }
 

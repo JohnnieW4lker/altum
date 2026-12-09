@@ -26,6 +26,7 @@ vi.mock('../src/live', () => ({
 }));
 
 import { ApiError } from '../src/api';
+import { sizeOf } from '../src/screens/graph/Canvas';
 import { GraphScreen, useGraphDoc } from '../src/screens/GraphScreen';
 
 const bundle = (rev = 5): GraphBundle => {
@@ -469,6 +470,12 @@ describe('useGraphDoc', () => {
       return b;
     };
     const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
+
+    it('sizeOf gives helper classes the smaller size', () => {
+      const n = (role?: 'main' | 'helper') => ({ id: 'x', kind: 'node' as const, data: { role } as never });
+      expect(sizeOf(n('helper')).width).toBeLessThan(sizeOf(n('main')).width);
+      expect(sizeOf(n('helper')).height).toBeLessThan(sizeOf(n()).height);
+    });
 
     it('no picker and no role classes without flow steps', async () => {
       renderScreen();

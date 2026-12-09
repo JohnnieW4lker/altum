@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mkGraph, mkMap } from '../../core/test/helpers';
 import type { CanvasEdge, CanvasModel, CanvasNode } from '../src/model/canvas';
+import { facingSides, pairOffsets } from '../src/screens/graph/floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, scopeChain, toFlowEdge } from '../src/screens/graph/flow';
 
 const n = (id: string, kind: CanvasNode['kind'], parentId?: string): CanvasNode => ({
@@ -200,9 +201,13 @@ describe('collapseModel in flow mode', () => {
 });
 
 describe('toFlowEdge flow styling', () => {
-  it('a step arrow is thick, coloured, with a coloured arrow', () => {
-    const f = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#e5484d', flow: 'x', stepNumbers: ['1'] }));
-    expect(f.style).toMatchObject({ stroke: '#e5484d', strokeWidth: 2.5 });
+  it('a step arrow is thick and carries its colour in a CSS variable, never an inline stroke', () => {
+    const f = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#e5484d', flow: 'x', stepNumbers: ['1'] }), 'edge-highlighted');
+    expect(f.style).toMatchObject({ '--flow-color': '#e5484d', strokeWidth: 2.5 });
+    expect(f.style).not.toHaveProperty('stroke');
+    expect(f.type).toBe('floating');
+    expect(f.labelShowBg).toBe(true);
+    expect(f.labelBgStyle).toMatchObject({ stroke: '#e5484d' });
     expect(f.markerEnd).toMatchObject({ color: '#e5484d' });
     expect(f.className).toContain('edge-step');
   });
@@ -218,6 +223,28 @@ describe('toFlowEdge flow styling', () => {
     const r = toFlowEdge(e({ id: 's', from: 'a', to: 'b', variant: 'step', color: '#111', status: 'removed' }), 'edge-diff-removed');
     expect(r.className).toContain('edge-removed');
     expect(r.className).toContain('edge-diff-removed');
+  });
+});
+
+describe('floating edges', () => {
+  const box = (x: number, y: number) => ({ x, y, width: 200, height: 72 });
+  it('picks the facing sides by comparing centres', () => {
+    expect(facingSides(box(0, 0), box(0, 300))).toEqual({ source: 'bottom', target: 'top' });
+    expect(facingSides(box(0, 300), box(0, 0))).toEqual({ source: 'top', target: 'bottom' });
+    expect(facingSides(box(0, 0), box(500, 0))).toEqual({ source: 'right', target: 'left' });
+    expect(facingSides(box(500, 0), box(0, 0))).toEqual({ source: 'left', target: 'right' });
+  });
+  it('spreads edges of the same pair (either direction) symmetrically, others stay centred', () => {
+    const off = pairOffsets([
+      { id: 'a', from: 'x', to: 'y' }, { id: 'b', from: 'y', to: 'x' }, { id: 'c', from: 'x', to: 'y' }, { id: 'd', from: 'x', to: 'z' },
+    ]);
+    expect(off.get('d')).toBe(0);
+    expect(new Set([off.get('a'), off.get('b'), off.get('c')]).size).toBe(3);
+    expect((off.get('a')! + off.get('b')! + off.get('c')!)).toBe(0);
+  });
+  it('is stable under input order', () => {
+    const l = [{ id: 'a', from: 'x', to: 'y' }, { id: 'b', from: 'y', to: 'x' }];
+    expect(pairOffsets(l)).toEqual(pairOffsets([...l].reverse()));
   });
 });
 
