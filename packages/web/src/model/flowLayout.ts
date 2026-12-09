@@ -63,15 +63,27 @@ export function flowLayout(
     });
   let next = 0;
   for (const s of steps) for (const id of [s.from, s.to]) if (!rank.has(id)) rank.set(id, next++);
+  // Helpers hang off what they serve: a helper of a main ranks right after it, and a helper of a helper (an
+  // implementation of an interface) right after that helper, level by level. A helper takes the nearest level it
+  // reaches (a direct line to a main beats a chain through another helper); within a level the lowest-ranked anchor wins.
+  // `mainOf` is the anchor a helper is drawn level with.
   const mainOf = new Map<string, string>();
-  const helperLines = edges.filter((e) => e.variant === 'helper' && byId.has(e.from) && byId.has(e.to));
-  for (const e of helperLines) {
-    const [helper, main] = rank.has(e.to) && !rank.has(e.from) ? [e.from, e.to] : rank.has(e.from) && !rank.has(e.to) ? [e.to, e.from] : [null, null];
-    if (helper === null || main === null) continue;
-    const had = mainOf.get(helper);
-    if (had === undefined || rank.get(main)! < rank.get(had)!) mainOf.set(helper, main);
+  const lines = edges.filter((e) => e.variant === 'helper' && byId.has(e.from) && byId.has(e.to) && e.from !== e.to);
+  for (let level = 1; level <= nodes.length; level++) {
+    const found = new Map<string, string>();
+    for (const e of lines) {
+      for (const [anchor, other] of [[e.from, e.to], [e.to, e.from]]) {
+        if (!rank.has(anchor) || rank.has(other)) continue;
+        const had = found.get(other);
+        if (had === undefined || rank.get(anchor)! < rank.get(had)!) found.set(other, anchor);
+      }
+    }
+    if (found.size === 0) break;
+    for (const [helper, anchor] of found) {
+      mainOf.set(helper, anchor);
+      rank.set(helper, rank.get(anchor)! + (level === 1 ? 0.5 : 0.5 ** level / 10));
+    }
   }
-  for (const [helper, main] of mainOf) rank.set(helper, rank.get(main)! + 0.5);
   const rankOf = (id: string) => rank.get(id) ?? Infinity;
   const minRank = new Map<string, number>();
   const subtreeRank = (id: string): number => {

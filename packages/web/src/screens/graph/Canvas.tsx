@@ -8,6 +8,8 @@ import type { ArchitectureMap, Doc, Violation } from '@altum/core';
 import { api, type Positions } from '../../api';
 import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasEdge, type CanvasNode } from '../../model/canvas';
 import { flowLayout } from '../../model/flowLayout';
+import { hideNodes, loadHidden, saveHidden } from '../../model/filter';
+import { Legend } from './Legend';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
@@ -116,11 +118,15 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const ghosts = useMemo(() => (readOnly && diffBase !== undefined && diffMarks !== undefined
     ? { ids: new Set([...diffMarks].flatMap(([id, m]) => (m === 'removed' ? [id] : []))), old: diffBase }
     : undefined), [readOnly, diffBase, diffMarks]);
-  const model = useMemo(
+  const fullModel = useMemo(
     () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {})
       : canvasView(graph, map, violations, { flow, ...(ghosts !== undefined ? { ghosts } : {}) })),
     [graph, map, violations, touchedBy, flow, ghosts],
   );
+  // Kinds (and flow roles) the user hid in the legend; remembered per browser. The map screen shows everything.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
+  useEffect(() => { saveHidden(hidden); }, [hidden]);
+  const model = useMemo(() => (graph.type === 'architecture' ? fullModel : hideNodes(fullModel, hidden)), [graph.type, fullModel, hidden]);
   // The past view has no unseen set; its diff marks play that role so a ghost is never hidden in a closed box.
   const changed = useMemo<ReadonlySet<string>>(
     () => (readOnly ? new Set(diffMarks?.keys() ?? []) : changedIds),
@@ -132,12 +138,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // `K changed` summaries and highlights). Top-level boxes with children are always open by default.
   const frozen = useRef<{ epoch: number; open: ReadonlySet<string> } | null>(null);
   if (!readOnly && !isMap && (frozen.current === null || frozen.current.epoch !== defaultsEpoch)) {
-    frozen.current = { epoch: defaultsEpoch, open: defaultOpen(model, changedIds) };
+    frozen.current = { epoch: defaultsEpoch, open: defaultOpen(fullModel, changedIds) };
   }
   const frozenOpen = frozen.current?.open ?? EMPTY;
   const defaults = useMemo(() => {
-    if (readOnly) return defaultOpen(model, changed);
-    const out = defaultOpen(model, EMPTY);
+    if (readOnly) return defaultOpen(fullModel, changed);
+    const out = defaultOpen(fullModel, EMPTY);
     for (const id of frozenOpen) out.add(id);
     return out;
   }, [readOnly, model, changed, frozenOpen]);
@@ -253,7 +259,20 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // Reveal: open `id` and every box above it. Drawn ones are saved open now (the rest of the drawn boxes pinned, so
   // nothing else moves); ones still hidden inside a closed ancestor are held open in memory and saved by the effect
   // below once they are drawn.
-  const parentIndex = useMemo(() => new Map(model.nodes.map((n) => [n.id, n.parentId])), [model]);
+  // Toggling a kind in the legend: every drawn box is pinned first, so hiding or showing cards never moves the rest.
+  const toggleHidden = useCallback((k: string) => {
+    if (!readOnly && !isMap) {
+      const positions = pinDrawn();
+      if (Object.keys(positions).length > 0) void persist(positions, positions);
+    }
+    setHidden((h) => {
+      const next = new Set(h);
+      if (next.has(k)) next.delete(k); else next.add(k);
+      return next;
+    });
+  }, [readOnly, isMap, pinDrawn, persist]);
+  // The chain walk uses the unfiltered model: a node of a hidden kind is still revealed (its kind is shown again).
+  const parentIndex = useMemo(() => new Map(fullModel.nodes.map((n) => [n.id, n.parentId])), [fullModel]);
   useEffect(() => {
     if (revealRef === undefined) return undefined;
     revealRef.current = async (id: string) => {
@@ -263,6 +282,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         chain.push(cur);
       }
       if (chain.length === 0) return;
+      const target = fullModel.nodes.find((n) => n.id === id);
+      const keys = [target?.data.nodeKind, target?.data.role !== undefined ? `role:${target.data.role}` : undefined];
+      if (keys.some((k) => k != null && hidden.has(k))) {
+        setHidden((h) => new Set([...h].filter((k) => !keys.includes(k))));
+      }
       setRevealed((r) => new Set([...r, ...chain]));
       const positions = pinDrawn();
       for (const c of chain) {
@@ -272,7 +296,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       if (Object.keys(positions).length > 0) await persist(positions, positions);
     };
     return () => { revealRef.current = null; };
-  }, [revealRef, readOnly, isMap, parentIndex, merged, pinDrawn, persist]);
+  }, [revealRef, readOnly, isMap, parentIndex, merged, pinDrawn, persist, fullModel, hidden]);
   useEffect(() => {
     if (readOnly || isMap || merged === null || revealed.size === 0) return;
     const settled: string[] = [];
@@ -485,6 +509,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   return (
     <div className="graph-canvas">
       <div className="canvas-tools">
+        {!isMap && <Legend model={fullModel} hidden={hidden} onToggle={toggleHidden} />}
         {model.mode === 'flows' && !isMap && (
           <label className="canvas-flow">Flow{' '}
             <select

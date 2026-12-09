@@ -280,8 +280,8 @@ function stepsWithGhosts(graph: BranchGraph, ghosts: { ids: ReadonlySet<string>;
 }
 
 /**
- * Flow mode: arrows are the shown flow steps plus one dotted helper line per (helper, main) pair with any relation
- * edge between them; nodes get main/helper roles. Frames and the Unplaced bucket keep their roles-free cards.
+ * Flow mode: arrows are the shown flow steps plus one dotted helper line per (helper, main) or (helper, helper) pair
+ * with any relation edge between them; nodes get main/helper roles. Frames and the Unplaced bucket keep their roles-free cards.
  */
 function flowMode(
   graph: BranchGraph, nodes: CanvasNode[], flows: ReturnType<typeof flowSteps>, onCanvas: ReadonlySet<string>,
@@ -321,13 +321,17 @@ function flowMode(
       nodes[i] = { ...n, data: { ...n.data, role: 'helper' } };
     }
   }
-  // Helper lines: relation edges between a helper and a main, either direction, one line per pair.
+  // Helper lines: relation edges between a helper and a main, or between two helpers (an implementation and its
+  // interface, a helper and what it uses), either direction, one line per pair. Never between two mains (the steps
+  // show how they meet). Id: `helper:<helper>-><main>`, or `helper:<a>-><b>` for two helpers (ids in sort order).
   const lines = new Map<string, CanvasEdge>();
   for (const e of Object.values(graph.edges).sort(byId)) {
-    if (isFlowEdge(e) || !onCanvas.has(e.from) || !onCanvas.has(e.to)) continue;
+    if (isFlowEdge(e) || !onCanvas.has(e.from) || !onCanvas.has(e.to) || e.from === e.to) continue;
     const rf = role.get(e.from), rt = role.get(e.to);
     let helper: string, main: string;
-    if (rf === 'helper' && rt === 'main') { helper = e.from; main = e.to; } else if (rf === 'main' && rt === 'helper') { helper = e.to; main = e.from; } else continue;
+    if (rf === 'helper' && rt === 'main') { helper = e.from; main = e.to; } else if (rf === 'main' && rt === 'helper') { helper = e.to; main = e.from; }
+    else if (rf === 'helper' && rt === 'helper') [helper, main] = e.from < e.to ? [e.from, e.to] : [e.to, e.from];
+    else continue;
     const id = `helper:${helper}->${main}`;
     const line = lines.get(id);
     if (line === undefined) {

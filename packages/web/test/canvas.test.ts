@@ -226,8 +226,10 @@ describe('canvasView flow mode', () => {
     expect(node(v, 'B').data.steps).toEqual(['1', '2a', '2b']);
     expect(node(v, 'C').data.steps).toEqual(['2a']);
     const helpers = v.edges.filter((e) => e.variant === 'helper');
-    // H–C deduplicated (r1, r2), A–H2 (r5); none between helpers (r4) or mains (r3); block Lone has no role (r6)
-    expect(helpers.map((e) => e.id).sort()).toEqual(['helper:H->C', 'helper:H2->A']);
+    // H–C deduplicated (r1, r2), A–H2 (r5), H–H2 between two helpers (r4: an implementation and its interface);
+    // none between mains (r3); block Lone has no role (r6)
+    expect(helpers.map((e) => e.id).sort()).toEqual(['helper:H->C', 'helper:H->H2', 'helper:H2->A']);
+    expect(helpers.find((e) => e.id === 'helper:H->H2')).toMatchObject({ from: 'H', to: 'H2', memberIds: ['r4'] });
     const hc = helpers.find((e) => e.id === 'helper:H->C')!;
     expect(hc.memberIds).toEqual(['r1', 'r2']);
     expect(hc.violating).toBe(true);

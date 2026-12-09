@@ -134,6 +134,14 @@ describe('flowLayout (swimlanes)', () => {
     expect(q.z.y).toBe(q.h.y + q.h.height + SPACING.normal); // z is staggered from the last step end, not from h
   });
 
+  it('puts an implementation level with its interface (a helper of a helper), before the next step', () => {
+    const t = [box('sys'), box('dom', 'sys'), box('inf', 'sys'),
+      leaf('svc', 'dom'), leaf('next', 'dom'), leaf('iface', 'dom', 'helper'), leaf('impl', 'inf', 'helper')];
+    const q = abs(t, flowLayout(t, [step('svc', 'next', '1'), helperLine('iface', 'svc'), helperLine('iface', 'impl')], sizes, SPACING.normal));
+    expect(q.impl.y).toBe(q.iface.y);
+    expect(q.iface.y).toBeLessThan(q.next.y);
+  });
+
   it('survives a parent cycle and a missing parent', () => {
     const odd = [{ ...box('p'), parentId: 'q' }, { ...box('q'), parentId: 'p' }, leaf('k', 'p'), leaf('m', 'gone')];
     const b = flowLayout(odd, [step('k', 'm', '1')], sizes, SPACING.normal);
