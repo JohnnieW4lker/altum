@@ -103,6 +103,16 @@ describe('graph editing', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('Add child is offered for blocks but not for class-level nodes', async () => {
+    renderScreen();
+    await select('Payment integration');
+    expect(screen.queryByRole('button', { name: 'Add child' })).not.toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Class' }));
+    fireEvent.click(await screen.findByText('Gateway'));
+    await waitFor(() => expect(screen.getByLabelText('Name')).toHaveProperty('value', 'Gateway'));
+    expect(screen.queryByRole('button', { name: 'Add child' })).toBeNull();
+  });
+
   it('Add node asks kind and name, then sends addNode with a generated id', async () => {
     h.graphOps.mockResolvedValue(ok(6));
     renderScreen();

@@ -23,6 +23,17 @@ describe('live', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+  it('a throwing subscriber does not stop delivery to the others', async () => {
+    const { subscribe } = await import('../src/live');
+    const bad = vi.fn(() => { throw new Error('boom'); });
+    const good = vi.fn();
+    subscribe(bad); subscribe(good);
+    FakeSocket.all[0].open();
+    FakeSocket.all[0].message({ type: 'chat.changed' });
+    expect(bad).toHaveBeenCalledTimes(1);
+    expect(good).toHaveBeenCalledTimes(1);
+  });
+
   it('shares one socket, delivers events, reconnects with 500ms then 1000ms backoff, emits reconnected', async () => {
     const { subscribe } = await import('../src/live');
     const a = vi.fn(); const b = vi.fn();

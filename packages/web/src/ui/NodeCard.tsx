@@ -32,7 +32,7 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
           <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>
         )}
         {data.isBlock && !data.frame && !data.collapsed && (
-          <button type="button" className="node-card-expand nodrag nopan" aria-label={`Open ${data.name}`} onClick={data.onOpen}>+</button>
+          <button type="button" className="node-card-expand nodrag nopan" aria-label={`Open ${data.name}`} onClick={data.onOpen}>⤢</button>
         )}
         {data.onAddChild !== undefined && (
           <button

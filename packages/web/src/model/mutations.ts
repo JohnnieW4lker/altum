@@ -20,6 +20,9 @@ export function createMutations(
   onConflict: (message: string) => void,
 ): Mutations {
   const stack: number[] = [];
+  let undoing = false;
+  /** Drop one entry by revision identity (never whatever happens to be on top). */
+  const drop = (rev: number) => { const i = stack.lastIndexOf(rev); if (i >= 0) stack.splice(i, 1); };
 
   async function write(send: (base: number) => Promise<WriteResult>, track: boolean): Promise<WriteResult | null> {
     const base = getRevision();
@@ -43,25 +46,31 @@ export function createMutations(
       ? api.graphDelete(target.id, base, ids, childMode)
       : api.mapDelete(target.id, base, ids, childMode)), true),
     async undo() {
-      const rev = stack[stack.length - 1];
-      if (rev === undefined) return;
-      let inverse: Op[];
+      if (undoing) return; // serialize: a second press while one is in flight would read the same top revision
+      undoing = true;
       try {
-        const records = await api.history(target.docType, target.id, rev - 1);
-        const record = records.find((r) => r.revision === rev);
-        if (record === undefined) {
-          stack.pop(); // definitive: this write can never be undone, don't block older ones
-          onConflict(`Cannot undo: revision ${rev} is no longer in the history`);
-          return;
+        const rev = stack[stack.length - 1];
+        if (rev === undefined) return;
+        let inverse: Op[];
+        try {
+          const records = await api.history(target.docType, target.id, rev - 1);
+          const record = records.find((r) => r.revision === rev);
+          if (record === undefined) {
+            drop(rev); // definitive: this write can never be undone, don't block older ones
+            onConflict(`Cannot undo: revision ${rev} is no longer in the history`);
+            return;
+          }
+          inverse = invertRecord(record);
+        } catch (e) {
+          if (e instanceof ApiError && e.status === 400) { drop(rev); onConflict(e.message); return; }
+          throw e; // transient (network / 5xx): keep the entry for a retry
         }
-        inverse = invertRecord(record);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 400) { stack.pop(); onConflict(e.message); return; }
-        throw e; // transient (network / 5xx): keep the entry for a retry
+        // `write` resolves null on a definitive 400 (already reported); either way the entry is spent. Transient errors throw.
+        await write(sendOps(inverse), false);
+        drop(rev);
+      } finally {
+        undoing = false;
       }
-      // `write` resolves null on a definitive 400 (already reported); either way the entry is spent. Transient errors throw.
-      await write(sendOps(inverse), false);
-      stack.pop();
     },
     canUndo: () => stack.length > 0,
   };

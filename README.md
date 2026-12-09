@@ -69,8 +69,8 @@ Tell the agent: *use altum*.
 `altum open` opens it (the daemon serves the built `packages/web/dist`, so run `npm run build` first). Changes made by agents appear live; no reload needed.
 
 - **Home**: your projects and chats. Each chat shows its branch, client and a link to the branch graph. Filter by project, client, branch, graph state or search text. A dot marks changes you have not seen yet. A project without an architecture map offers a "Copy map prompt" button to paste to your agent.
-- **Graph screen** (one per branch): the System view shows layers, modules and blocks; the Class view shows classes, interfaces and methods. Click an element to edit it in the side panel (Name commits on Enter or blur), add or delete nodes, and draw edges. Elements changed since you last looked are highlighted. "N changes" opens the list of what others changed and "mark seen" clears it; History lets you browse and diff earlier revisions read-only.
-- **Architecture screen**: the per-repo map of layers, modules, paths and dependency rules the graphs are checked against.
+- **Graph screen** (one per branch): the System view shows layers, modules and blocks; the Class view shows classes, interfaces and similar elements (methods and fields live in the side panel, not as nodes). Click an element to edit it in the side panel (Name commits on Enter or blur), add or delete nodes, and draw edges. Elements changed since you last looked are highlighted. "N changes" opens the list of what others changed and "mark seen" clears it; History lets you browse and diff earlier revisions read-only.
+- **Architecture screen**: the per-repo map of layers, modules, paths and dependency rules the graphs are checked against. It is editable there: elements, paths, rules and a style overview.
 - **Copy prompts**: "Implement" and "Review my edits" in the graph header copy a ready-made prompt, naming the branch and chat, to paste to the agent.
 
 UI development: `npm run dev:web` starts Vite on http://localhost:5173 and proxies `/api` to a running daemon (port 7420, or set `ALTUM_PORT`).

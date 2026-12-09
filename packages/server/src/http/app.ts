@@ -13,7 +13,7 @@ import { registerRest } from './rest.js';
 import { registerWs } from './ws.js';
 
 const PLAIN_PAGE = '<!doctype html><html><head><meta charset="utf-8"><title>Altum</title></head>'
-  + '<body><p>Altum daemon running. Web UI not built yet (Plan 2).</p></body></html>';
+  + '<body><p>Altum daemon running. Web UI not built — run `npm run build`.</p></body></html>';
 
 const version: string = (createRequire(import.meta.url)('../../package.json') as { version: string }).version;
 

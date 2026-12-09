@@ -22,7 +22,9 @@ function setOnline(v: boolean): void {
 }
 
 function emit(e: LiveEvent): void {
-  for (const fn of [...subscribers]) fn(e);
+  for (const fn of [...subscribers]) {
+    try { fn(e); } catch { /* one failing subscriber must not starve the rest */ }
+  }
 }
 
 function connect(): void {

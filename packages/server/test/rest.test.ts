@@ -145,7 +145,7 @@ describe('http', () => {
 
   it('GET / without webDist serves plain page', async () => {
     const r = await app.inject('/');
-    expect(r.body).toContain('Web UI not built yet');
+    expect(r.body).toContain('Web UI not built');
   });
 
   it('serves webDist with SPA fallback', async () => {

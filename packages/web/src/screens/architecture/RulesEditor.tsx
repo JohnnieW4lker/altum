@@ -87,7 +87,7 @@ export function RulesEditor({ rules, mapNodes, onChange }: {
             <button type="button" aria-label={`Edit rule ${i + 1}`} onClick={() => { setEditing(i); setDraft(toDraft(r, firstId)); }}>Edit</button>
             <button
               type="button" aria-label={`Remove rule ${i + 1}`} disabled={busy}
-              onClick={() => { void run(rules.filter((_, j) => j !== i)).then((ok) => { if (ok && editing === i) reset(); }); }}
+              onClick={() => { void run(rules.filter((_, j) => j !== i)).then((ok) => { if (!ok) return; if (editing === i) reset(); else if (editing !== null && i < editing) setEditing(editing - 1); }); }}
             >
               ×
             </button>

@@ -42,6 +42,13 @@ describe('NodeCard', () => {
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
+  it('blocks with add-child render distinct Open and Add child buttons', () => {
+    render(<NodeCard data={data({ isBlock: true, nodeKind: 'block', onOpen: vi.fn(), onAddChild: vi.fn() })} />);
+    const open = screen.getByRole('button', { name: 'Open OrderService' });
+    const add = screen.getByRole('button', { name: 'Add child to OrderService' });
+    expect(open.textContent).not.toBe(add.textContent);
+  });
+
   it('double-click calls onOpen', () => {
     const onOpen = vi.fn();
     render(<NodeCard data={data({ onOpen })} />);

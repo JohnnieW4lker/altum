@@ -4,7 +4,6 @@ import { CLASS_KINDS, SYSTEM_KINDS } from '@altum/core';
 import { api, type Chat, type GraphBundle } from '../api';
 import { subscribe, useOnline } from '../live';
 import { designPrompt } from '../model/prompts';
-import { parseBranch } from '../routes';
 import { CopyButton } from '../ui/CopyButton';
 import { Empty } from '../ui/Empty';
 import { Toast } from '../ui/Toast';
@@ -224,7 +223,10 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
       </div>
       <div className="graph-body">
         {Object.keys(shown.nodes).length === 0 ? (
-          <Empty message={viewing ? 'This revision has no elements.' : 'The graph is empty. Ask the agent to design the change.'} />
+          <div>
+            <Empty message={viewing ? 'This revision has no elements.' : 'The graph is empty. Ask the agent to design the change.'} />
+            {!viewing && promptChats[0] !== undefined && <CopyButton label="Copy design prompt" text={designPrompt(graph.branch, promptChats[0].id)} />}
+          </div>
         ) : (
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} view={view} scope={scope}
@@ -247,7 +249,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         {!viewing && selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
           <SidePanel
             node={graph.nodes[selected.id]} doc={graph} archMap={map} onApply={applyOps}
-            onAddChild={() => setAdding({ parentId: selected.id })}
+            {...(!(CLASS_KINDS as readonly string[]).includes(graph.nodes[selected.id].kind) ? { onAddChild: () => setAdding({ parentId: selected.id }) } : {})}
             onDelete={requestDelete}
             onPromote={() => { void promote(selected.id); }}
             onClose={() => setSelected(null)}
@@ -298,8 +300,7 @@ function NoGraphPrompt({ projectId, branch }: { projectId: string; branch: strin
 }
 
 export function GraphScreen() {
-  const { projectId = '', branch: branchParam = '' } = useParams();
-  const branch = parseBranch(branchParam);
+  const { projectId = '', branch = '' } = useParams(); // react-router already percent-decodes params
   const res = useResolvedGraph(projectId, branch);
   if (res.status === 'loading') return <div className="graph-loading">Loading…</div>;
   if (res.status === 'error') return <ErrorState text={res.error} />;

@@ -28,6 +28,8 @@ export interface MapBundle {
   unseen: ChangeRecord[];
 }
 
+const GRAPH_REFETCH_DEBOUNCE_MS = 300;
+
 export interface MapDoc { data: MapBundle | null; error: string | null; reload: () => Promise<void> }
 
 /**
@@ -84,15 +86,23 @@ export function useMapDoc(pid: string): MapDoc {
     return () => { latest.current++; };
   }, [load]);
 
-  useEffect(() => subscribe((e) => {
-    const cur = loaded.current;
-    if (e.type === 'reconnected') void load();
-    else if (e.type === 'doc.changed') {
-      if (e.docType === 'architecture' && e.docId === pid) {
-        if (cur === null || e.revision > cur.map.revision) void load();
-      } else if (e.docType === 'graph' && e.projectId === pid) void load();
-    } else if (e.type === 'doc.layout' && e.docType === 'architecture' && e.docId === pid) void load();
-  }), [pid, load]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = subscribe((e) => {
+      const cur = loaded.current;
+      if (e.type === 'reconnected') void load();
+      else if (e.type === 'doc.changed') {
+        if (e.docType === 'architecture' && e.docId === pid) {
+          if (cur === null || e.revision > cur.map.revision) void load();
+        } else if (e.docType === 'graph' && e.projectId === pid) {
+          // graph events are frequent and each reload refetches everything: coalesce them
+          if (timer !== null) clearTimeout(timer);
+          timer = setTimeout(() => { timer = null; void load(); }, GRAPH_REFETCH_DEBOUNCE_MS);
+        }
+      } else if (e.type === 'doc.layout' && e.docType === 'architecture' && e.docId === pid) void load();
+    });
+    return () => { off(); if (timer !== null) clearTimeout(timer); };
+  }, [pid, load]);
 
   return { data, error, reload: load };
 }

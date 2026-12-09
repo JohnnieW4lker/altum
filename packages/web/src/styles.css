@@ -64,13 +64,15 @@ html, body, #root { height: 100%; margin: 0; }
 .node-card.frame { background: color-mix(in srgb, currentColor 4%, transparent); }
 .node-card.block { border-style: dashed; }
 .node-card.dimmed { opacity: 0.45; }
-.node-card.highlighted { box-shadow: 0 0 0 3px #f5a623; }
+/* Unseen-change ring and diff 'changed' use cyan so they never read as a status colour (in-progress is amber). */
+.node-card.highlighted { box-shadow: 0 0 0 3px #22d3ee; }
 .node-card.removed { opacity: 0.6; }
+.node-card.status-proposed { border-color: #8a8f98; }
+.node-card.status-approved { border-color: #3b82f6; }
+.node-card.status-in-progress { border-color: #f5a623; }
 .node-card.status-done { border-color: #2a9d5c; }
-.node-card.status-in-progress { border-color: #3b82f6; }
-.node-card.status-proposed, .node-card.status-approved { border-color: #a78bfa; }
 .node-card.status-missing { border-color: #e5484d; }
-.node-card.status-existing { border-color: #8a8f98; }
+.node-card.status-existing { border-color: #8a8f9899; border-style: dotted; }
 .node-card-head { display: flex; align-items: center; gap: 6px; }
 .node-card-name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .node-card-desc { margin-top: 2px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -121,11 +123,11 @@ html, body, #root { height: 100%; margin: 0; }
 .changes-badge { font: inherit; }
 .prompt-buttons { display: inline-flex; align-items: center; gap: 6px; }
 .node-card.diff-added { box-shadow: 0 0 0 3px #2a9d5c; }
-.node-card.diff-changed { box-shadow: 0 0 0 3px #f5a623; }
+.node-card.diff-changed { box-shadow: 0 0 0 3px #22d3ee; }
 .node-card.diff-removed { box-shadow: 0 0 0 3px #e5484d; opacity: 0.55; border-style: dashed; }
-.react-flow__edge.edge-highlighted .react-flow__edge-path { stroke: #f5a623; stroke-width: 3; }
+.react-flow__edge.edge-highlighted .react-flow__edge-path { stroke: #22d3ee; stroke-width: 3; }
 .react-flow__edge.edge-diff-added .react-flow__edge-path { stroke: #2a9d5c; stroke-width: 3; }
-.react-flow__edge.edge-diff-changed .react-flow__edge-path { stroke: #f5a623; stroke-width: 3; }
+.react-flow__edge.edge-diff-changed .react-flow__edge-path { stroke: #22d3ee; stroke-width: 3; }
 .react-flow__edge.edge-diff-removed .react-flow__edge-path { stroke: #e5484d; stroke-width: 2; stroke-dasharray: 4 3; opacity: 0.6; }
 
 /* architecture screen (Task 9) */

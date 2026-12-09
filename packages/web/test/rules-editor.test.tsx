@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Rule } from '@altum/core';
 import { mkMap } from '../../core/test/helpers';
@@ -14,6 +15,23 @@ const nodes = () => mkMap([
 ]).nodes;
 
 describe('RulesEditor', () => {
+  it('removing a rule above the one being edited keeps Save on the same rule', async () => {
+    const initial: Rule[] = [{ type: 'note', text: 'a' }, { type: 'note', text: 'b' }, { type: 'note', text: 'c' }];
+    const seen: Rule[][] = [];
+    function Host() {
+      const [rules, setRules] = useState(initial);
+      return <RulesEditor rules={rules} mapNodes={nodes()} onChange={(next) => { seen.push(next); setRules(next); }} />;
+    }
+    render(<Host />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit rule 3' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Remove rule 1' }));
+    const text = screen.getByLabelText('Text');
+    await userEvent.clear(text);
+    await userEvent.type(text, 'C2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save rule' }));
+    expect(seen.at(-1)).toEqual([{ type: 'note', text: 'b' }, { type: 'note', text: 'C2' }]);
+  });
+
   it('adds a may-not-depend-on rule with a bare map id target', async () => {
     const onChange = vi.fn();
     render(<RulesEditor rules={[]} mapNodes={nodes()} onChange={onChange} />);

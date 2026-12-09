@@ -87,7 +87,7 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
     if (selected === null || d === null) return;
     if (selected.kind === 'edge') {
       setSelected(null);
-      void applyOps([{ op: 'removeEdge', id: selected.id }]);
+      void write(() => mutations.remove([selected.id], 'cascade'));
       return;
     }
     if (!Object.hasOwn(d.nodes, selected.id)) return;

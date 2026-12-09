@@ -12,6 +12,7 @@
     "build": "npm run build -ws",
     "test": "vitest run",
     "dev:web": "npm run dev -w @altum/web",
+    "pree2e": "npm run build -w @altum/web",
     "e2e": "npm run e2e -w @altum/web"
   },
   "devDependencies": {

@@ -100,6 +100,27 @@ describe('createMutations', () => {
     expect(m.canUndo()).toBe(false);
   });
 
+  it('two undo() calls without awaiting send one inverse write; the older entry stays undoable', async () => {
+    const rec = (revision: number): ChangeRecord => ({ revision, actor: 'user', at: 'x', changes: [] });
+    fetchMock
+      .mockResolvedValueOnce(ok(8))
+      .mockResolvedValueOnce(ok(9))
+      .mockResolvedValueOnce(json(200, [rec(9)]))
+      .mockResolvedValueOnce(ok(10))
+      .mockResolvedValueOnce(json(200, [rec(8)]))
+      .mockResolvedValueOnce(ok(11));
+    const m = createMutations({ docType: 'graph', id: 'g1' }, () => 7, vi.fn());
+    await m.apply(ops);
+    await m.apply(ops);
+    await Promise.all([m.undo(), m.undo()]);
+    expect(calls().filter((c) => c.url.includes('/history'))).toHaveLength(1);
+    expect(calls().filter((c) => c.method === 'POST')).toHaveLength(3); // 2 applies + 1 inverse
+    expect(m.canUndo()).toBe(true);
+    await m.undo();
+    expect(calls()[4].url).toBe('/api/graph/g1/history?since=7');
+    expect(m.canUndo()).toBe(false);
+  });
+
   it('a record missing from history is reported and popped', async () => {
     fetchMock.mockResolvedValueOnce(ok(8)).mockResolvedValueOnce(json(200, []));
     const onConflict = vi.fn();
