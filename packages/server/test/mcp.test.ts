@@ -78,6 +78,18 @@ describe('mcp', () => {
     expect((d.messages[0].content as { text: string }).text).toContain(fork);
   });
 
+  it('asks agents for full descriptions and sentence-long step labels everywhere they write them', async () => {
+    const guide = 'Write for a reviewer who reads the graph instead of the code.';
+    for (const name of ['altum_design', 'altum_implement']) {
+      const p = await client.getPrompt({ name, arguments: { chatId: 'c_x' } });
+      expect((p.messages[0].content as { text: string }).text).toContain(guide);
+    }
+    expect(client.getInstructions()).toContain(guide);
+    const apply = (await client.listTools()).tools.find((t) => t.name === 'graph_apply')!;
+    expect(apply.description).toContain('every step label is one full sentence');
+    expect(JSON.stringify(apply.inputSchema)).toContain('2-5 sentences for a reviewer');
+  });
+
   it('full flow: chat_start hint, map, graph, rule violation in write result', async () => {
     const r = await call('chat_start', { projectPath: fx.repo, title: 'Billing', client: 'claude-code' });
     expect(r.isError).toBe(false);

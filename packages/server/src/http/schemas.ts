@@ -22,30 +22,40 @@ const rule = z.discriminatedUnion('type', [
   z.object({ type: z.literal('note'), text: str }).strict(),
 ]);
 
+const nodeDescription = str.describe(
+  '2-5 sentences for a reviewer who will not open the code: what it is responsible for, inputs and outputs, who calls it, '
+  + 'and notable behaviour (async, transactions, locking, retries, failure handling, external systems).',
+);
+const stepLabel = str.describe(
+  'Relations: a short note. Flow steps: one full sentence of what happens at this step and why, naming the data passed.',
+);
+
+const edgeExample = str.describe('A short concrete sample of the data passed along this edge, e.g. "variant SKU-123 → template #45".');
+
 export const nodeInput = z.object({
   id: elementId, kind: nodeKind, name: str,
-  description: str.optional(), parentId: z.union([str, z.null()]).optional(), status: status.optional(),
+  description: nodeDescription.optional(), parentId: z.union([str, z.null()]).optional(), status: status.optional(),
   tags: z.array(str).optional(), details: details.optional(), codeRef: str.optional(),
   paths: z.array(str).optional(), rules: z.array(rule).optional(),
 }).strict();
 
 // null clears: only details, codeRef, paths, rules (and parentId = root)
 const nodePatch = z.object({
-  kind: nodeKind.optional(), name: str.optional(), description: str.optional(),
+  kind: nodeKind.optional(), name: str.optional(), description: nodeDescription.optional(),
   parentId: z.union([str, z.null()]).optional(), status: status.optional(), tags: z.array(str).optional(),
   details: details.nullable().optional(), codeRef: str.nullable().optional(),
   paths: z.array(str).nullable().optional(), rules: z.array(rule).nullable().optional(),
 }).strict();
 
 export const edgeInput = z.object({
-  id: elementId.optional(), from: str, to: str, kind: edgeKind, label: str.optional(), status: status.optional(),
-  flow: str.optional(), after: str.optional(), when: str.optional(), example: str.optional(),
+  id: elementId.optional(), from: str, to: str, kind: edgeKind, label: stepLabel.optional(), status: status.optional(),
+  flow: str.optional(), after: str.optional(), when: str.optional(), example: edgeExample.optional(),
 }).strict();
 
 const edgePatch = z.object({
-  kind: edgeKind.optional(), label: str.nullable().optional(), status: status.optional(),
+  kind: edgeKind.optional(), label: stepLabel.nullable().optional(), status: status.optional(),
   flow: str.nullable().optional(), after: str.nullable().optional(), when: str.nullable().optional(),
-  example: str.nullable().optional(),
+  example: edgeExample.nullable().optional(),
 }).strict();
 
 export const opSchema = z.discriminatedUnion('op', [

@@ -277,6 +277,9 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     + 'Give each step an id so later steps in the same batch can name it in after. '
     + 'A fork is several steps with the same after, each with its own when. '
     + 'Any edge may carry example: a short sample of what passes along it (e.g. "variant SKU-123 → template #45"). '
+    + 'Write for a reviewer who reads the graph instead of the code: every node gets a description of 2-5 sentences '
+    + '(responsibility; inputs and outputs; who calls it; async, transactions, failure handling), every step label is '
+    + 'one full sentence of what happens and why, naming the data passed. '
     + 'Steps are numbered automatically. Statuses: '
     + 'proposed, approved, in-progress, done, missing, removed, existing. Place nodes into the architecture map with '
     + 'parentId "arch:<mapNodeId>" or nest them under a graph node id. Returns the new revision, warnings and rule violations.',
