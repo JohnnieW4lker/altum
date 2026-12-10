@@ -364,3 +364,31 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .flow-story-when { margin-top: 4px; font-size: 12px; color: #f59e0b; }
 .flow-story-example { display: block; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); font: 12px/1.4 var(--mono); color: #4ade80; white-space: pre-wrap; overflow-wrap: anywhere; }
 .flow-nav-caption code { font: 11.5px var(--mono); color: #4ade80; }
+
+/* semantic zoom: far out, boxes read as labelled modules and cards as plain blocks; mid, cards show only their name */
+.node-card.frame { position: relative; }
+.node-card-farlabel { display: none; }
+.graph-canvas[data-zoom='far'] .node-card-farlabel {
+  position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; gap: calc(4px / var(--zoom));
+  padding: calc(8px / var(--zoom)); overflow: hidden; pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 82%, transparent) calc(60px / var(--zoom)), transparent calc(120px / var(--zoom)));
+}
+.graph-canvas[data-zoom='far'] .node-card-farlabel::before { content: attr(data-name); font-size: calc(13px / var(--zoom)); font-weight: 700; line-height: 1.15; color: var(--ink); overflow-wrap: break-word; hyphens: auto; }
+.graph-canvas[data-zoom='far'] .node-card-farlabel::after { content: attr(data-desc); font-size: calc(10.5px / var(--zoom)); line-height: 1.25; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.graph-canvas[data-zoom='far'] .node-card.frame > .node-card-head,
+.graph-canvas[data-zoom='far'] .node-card.frame > .node-card-desc { visibility: hidden; }
+.graph-canvas[data-zoom='far'] .node-card:not(.frame) > * { visibility: hidden; }
+.graph-canvas[data-zoom='far'] .node-card:not(.frame) { opacity: 0.6; } /* on the card, so lens fades on the node still multiply */
+.graph-canvas[data-zoom='far'] .react-flow__edge-textwrapper,
+.graph-canvas[data-zoom='far'] .react-flow__edge-text { display: none; }
+.graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-desc,
+.graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-meta,
+.graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-touched { display: none; }
+.graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-name { font-size: 14px; line-height: 18px; }
+.graph-canvas[data-zoom='mid'] .react-flow__edge-textwrapper { opacity: 0.6; }
+
+/* neighbourhood focus: one card and what it connects to */
+.canvas-focus { display: inline-flex; align-items: center; gap: 6px; }
+.react-flow__node.nbr-off { opacity: 0.08; }
+.react-flow__edge.nbr-off { opacity: 0.04; }
+.react-flow__node.nbr-origin > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--accent); }

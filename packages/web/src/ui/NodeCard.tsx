@@ -17,6 +17,8 @@ export type NodeCardData = CanvasNode['data'] & {
   onAddChild?: () => void;
   /** History diff mode: how this element differs from the viewed revision. */
   diff?: 'added' | 'removed' | 'changed';
+  /** A box holding other boxes: no zoomed-out label (its inner boxes carry theirs). */
+  outerBox?: boolean;
 };
 
 export function NodeCard({ data, highlighted = false }: { data: NodeCardData; highlighted?: boolean }) {
@@ -32,6 +34,11 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
   const stepNums = data.role === 'main' && !data.frame ? data.steps ?? [] : [];
   return (
     <div className={cls} onDoubleClick={data.onOpen}>
+      {data.frame && data.outerBox !== true && (
+        // Shown only when zoomed far out (CSS): the box read as one module, its name and purpose large.
+        // Text comes from data attributes via CSS, so the name is not duplicated in the page text.
+        <div className="node-card-farlabel" aria-hidden="true" data-name={data.name} data-desc={desc} />
+      )}
       <div className="node-card-head">
         <KindIcon kind={data.nodeKind} />
         <span className="node-card-name" title={data.frame ? data.name : undefined} style={removed ? { textDecoration: 'line-through' } : undefined}>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport,
   type Connection, type Edge, type Node, type NodeProps, type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -11,7 +11,7 @@ import { flowLayout } from '../../model/flowLayout';
 import { hideNodes, loadHidden, saveHidden } from '../../model/filter';
 import { Legend } from './Legend';
 import { LensBar, type RippleInfo } from './LensBar';
-import { changeClasses, loadLens, ripple as rippleOf, saveLens, toDrawn, withAncestors, type ChangeClass, type Lens } from '../../model/lens';
+import { changeClasses, loadLens, neighbourhood, ripple as rippleOf, saveLens, toDrawn, withAncestors, zoomLevel, type ChangeClass, type Lens } from '../../model/lens';
 import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
@@ -73,6 +73,24 @@ function edgeLensClasses(e: CanvasEdge, changes: ReadonlyMap<string, ChangeClass
   if (ripple !== null) out.push(ids.some((id) => ripple.has(id)) ? 'edge-ripple' : 'edge-ripple-off');
   return out.join(' ');
 }
+
+/**
+ * Semantic zoom: writes the zoom level (`data-zoom`: far / mid / near) and `--zoom` on the canvas element, so CSS can
+ * change what a card shows. Kept in its own component so a zoom tick re-renders only this.
+ */
+function ZoomLevelSync({ target }: { target: { current: HTMLDivElement | null } }) {
+  const { zoom } = useViewport();
+  useEffect(() => {
+    const el = target.current;
+    if (el === null) return;
+    el.dataset.zoom = zoomLevel(zoom);
+    el.style.setProperty('--zoom', String(zoom));
+  }, [zoom, target]);
+  return null;
+}
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;
@@ -138,6 +156,7 @@ export interface CanvasProps {
 
 function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
+  const canvasEl = useRef<HTMLDivElement>(null);
   const isMap = graph.type === 'architecture';
   const key = isMap ? 'architecture' : 'canvas';
   const [overrides, setOverrides] = useState<Record<string, SavedLayout>>({});
@@ -405,6 +424,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const builtNodes = useMemo((): Node<FlowData>[] | null => {
     if (merged === null) return null;
     const byId = new Map(vis.nodes.map((n) => [n.id, n]));
+    const outerBoxes = new Set(vis.nodes.flatMap((n) => (n.kind !== 'node' && n.parentId !== undefined ? [n.parentId] : [])));
     return [...vis.nodes]
       .filter((n) => Object.hasOwn(merged, n.id))
       .sort((a, b) => depthOf(a, byId) - depthOf(b, byId))
@@ -423,7 +443,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
           draggable: edit !== undefined && n.id !== UNPLACED_ID,
           ...(outside.has(n.id) ? { className: 'dimmed-out' } : {}),
           data: {
-            ...n.data, frame, collapsed: isCollapsed,
+            ...n.data, frame, collapsed: isCollapsed, ...(outerBoxes.has(n.id) && !isCollapsed ? { outerBox: true } : {}),
             ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0, summary: vis.summary.get(n.id) ?? { classes: 0, changed: 0, steps: [] } } : {}),
             ...(canCollapse ? { onToggleCollapse: () => toggleCollapse(n.id) } : {}),
             ...(drillable ? { onOpen: () => onOpen(n.id) } : {}),
@@ -483,6 +503,32 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const parentOf = new Map(vis.nodes.map((n) => [n.id, n.parentId]));
     return { edge: drawn.id, ends: new Set([drawn.from, drawn.to]), boxes: withAncestors([drawn.from, drawn.to], parentOf) };
   }, [story, navCurrent, vis]);
+  // Neighbourhood focus: the picked card, what it connects to within 1 or 2 hops over the drawn lines, and their
+  // boxes stay; everything else steps back. F toggles it on the picked card, Esc leaves.
+  const [nbr, setNbr] = useState<{ id: string; hops: number } | null>(null);
+  const nbrKept = useMemo(() => {
+    if (nbr === null || !vis.nodes.some((n) => n.id === nbr.id)) return null;
+    const near = neighbourhood(vis.edges.filter((e) => e.variant !== undefined || model.mode === 'relations'), nbr.id, nbr.hops);
+    const parentOf = new Map(vis.nodes.map((n) => [n.id, n.parentId]));
+    return { near, boxes: withAncestors(near, parentOf) };
+  }, [nbr, vis, model.mode]);
+  const pickedCard = origin !== null && vis.nodes.some((n) => n.id === origin && n.kind === 'node') ? origin : null;
+  const startFocus = useCallback((id: string, hops = 1) => { setNbr({ id, hops }); }, []);
+  useEffect(() => {
+    if (nbrKept === null) return;
+    void rf.fitView({ nodes: [...nbrKept.near].map((id) => ({ id })), padding: 0.25, duration: 400, maxZoom: 1.2 });
+  }, [nbrKept, rf]);
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || isTyping(ev.target)) return;
+      if (ev.key === 'Escape' && nbr !== null) setNbr(null);
+      else if ((ev.key === 'f' || ev.key === 'F') && !isMap) {
+        if (nbr !== null) setNbr(null); else if (pickedCard !== null) startFocus(pickedCard);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nbr, pickedCard, isMap, startFocus]);
   const clearRipple = useCallback(() => { if (edit !== undefined) edit.onSelect(null); else setPick(null); }, [edit]);
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
@@ -508,14 +554,15 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (selectedId === null && selectedEdge === null && changes === null && storyScene === null) return routedEdges;
+    if (selectedId === null && selectedEdge === null && changes === null && storyScene === null && nbrKept === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
       if (e === undefined) return r;
       const green = [stepFocusClass(e, selectedId), edgeSelectedClass(e, selectedEdge)].filter(Boolean).join(' ');
       const cls = [green, helperFocusClass(e, helperFocus), edgeLensClasses(e, changes, rippled?.edges ?? null),
-        storyScene === null ? '' : e.id === storyScene.edge ? 'story-on' : 'story-off'].filter(Boolean).join(' ');
+        storyScene === null ? '' : e.id === storyScene.edge ? 'story-on' : 'story-off',
+        nbrKept === null ? '' : nbrKept.near.has(e.from) && nbrKept.near.has(e.to) ? '' : 'nbr-off'].filter(Boolean).join(' ');
       if (cls === '') return r;
       return {
         ...r,
@@ -523,7 +570,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         ...(green !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
       };
     });
-  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus, changes, rippled, storyScene]);
+  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus, changes, rippled, storyScene, nbrKept]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
@@ -537,10 +584,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       ...withClass(n.className, [
         nodeLensClasses(n.id, n.data.frame === true, changes, rippled?.drawn ?? null),
         storyScene === null ? '' : storyScene.ends.has(n.id) ? 'story-on' : storyScene.boxes.has(n.id) ? '' : 'story-off',
+        nbrKept === null ? '' : n.id === nbr?.id ? 'nbr-origin' : nbrKept.boxes.has(n.id) ? '' : 'nbr-off',
       ].filter(Boolean).join(' ')),
       selected: n.id === selectedId,
     })),
-    [builtFlowNodes, dragPos, selectedId, changes, rippled, storyScene],
+    [builtFlowNodes, dragPos, selectedId, changes, rippled, storyScene, nbrKept, nbr],
   );
   const onNodesChange = useCallback<OnNodesChange<Node<FlowData>>>((changes) => {
     const moves = changes.getByType('position').filter((c) => c.position !== undefined);
@@ -615,7 +663,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   }, [edit, vis.edges, rf]);
 
   return (
-    <div className="graph-canvas">
+    <div className="graph-canvas" ref={canvasEl}>
       <div className="canvas-top">
       {changes !== null && <LensBar counts={lensCounts} ripple={rippled?.info ?? null} onClearRipple={clearRipple} />}
       <div className="canvas-tools">
@@ -637,6 +685,21 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
             {onRenameFlow !== undefined && <button type="button" onClick={() => onRenameFlow(flow)}>Rename flow</button>}
             {onDeleteFlow !== undefined && <button type="button" className="danger" onClick={() => onDeleteFlow(flow)}>Delete flow</button>}
           </>
+        )}
+        {!isMap && nbrKept !== null && nbr !== null && (
+          <span className="canvas-focus">
+            <select
+              value={nbr.hops} aria-label="Focus reach" title="How far from the card to keep"
+              onChange={(ev) => setNbr({ id: nbr.id, hops: Number(ev.target.value) })}
+            >
+              <option value={1}>1 step</option>
+              <option value={2}>2 steps</option>
+            </select>
+            <button type="button" className="primary" onClick={() => setNbr(null)} title="Show everything again (Esc)">Exit focus</button>
+          </span>
+        )}
+        {!isMap && nbrKept === null && pickedCard !== null && (
+          <button type="button" onClick={() => startFocus(pickedCard)} title="Keep only this card and what it connects to (F)">Focus</button>
         )}
         {!isMap && (
           <label className="canvas-lens">Lens{' '}
@@ -677,6 +740,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       >
         <Background />
         <Controls showInteractive={false} />
+        <ZoomLevelSync target={canvasEl} />
       </ReactFlow>
       </FloatingGeometry.Provider>
       {navList.length > 0 && <FlowNavigator steps={navList} current={navCurrent} onGo={goToStep} story={story} onStory={setStory} />}
