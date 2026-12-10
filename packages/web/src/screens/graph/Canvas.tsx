@@ -17,7 +17,7 @@ import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
 import { reparentTarget } from './edit';
 import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
-import { assignLanes, layoutGeometry, obstacleIndex } from './routing';
+import { assignLanes, assignPorts, layoutGeometry, obstacleIndex } from './routing';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
 
 const LEAF = { width: 200, height: 72 };
@@ -421,9 +421,10 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const slots = pairIndexes(drawn);
     const { rects, parentOf } = layoutGeometry(vis.nodes, merged, sizeOf);
     const lanes = assignLanes(drawn, rects, parentOf);
+    const ports = assignPorts(drawn, rects, parentOf);
     return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
-    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0);
+    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0, ports.get(e.id));
     });
   })()), [merged, vis.edges, diffMarks, highlightedIds, outside]);
 

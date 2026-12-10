@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext } from 'react';
 import { BaseEdge, Position, getBezierPath, useEqualSelector, useNodesStore, type EdgeProps, type InternalNode, type NodesStore } from '@xyflow/react';
 import { facingSides, labelFraction, pointOnCubic, type Point, type Rect, type Side } from './floating';
-import { blocksStraight, detourRoute, obstacleIndex, roundedPath } from './routing';
+import { blocksStraight, detourRoute, obstacleIndex, roundedPath, type Ports } from './routing';
 
 const POS: Record<Side, Position> = { top: Position.Top, bottom: Position.Bottom, left: Position.Left, right: Position.Right };
 
@@ -58,7 +58,12 @@ export function FloatingEdge({ id, source, target, markerEnd, style, label, labe
   if (geo === null) return null;
   const { a, b } = geo;
   const lane = typeof data?.lane === 'number' ? data.lane : 0;
-  const route = detourRoute(a, b, geo.hits, lane);
+  // Ports were planned on the laid-out boxes; they apply while the arrow still meets the sides they were planned for
+  // (a drag that turns it to other sides falls back to the side centres).
+  const ports = (data?.ports ?? null) as Ports | null;
+  const planned = detourRoute(a, b, geo.hits, lane, ports?.sourceOffset ?? 0, ports?.targetOffset ?? 0);
+  const route = planned === null || ports === null || (ports.source === planned.side && ports.target === planned.side)
+    ? planned : detourRoute(a, b, geo.hits, lane);
   if (route !== null) {
     const f = labelFraction(lane); // staggered along the lane so neighbouring labels do not collide
     const [u, v] = [route.points[1], route.points[2]];
@@ -71,7 +76,8 @@ export function FloatingEdge({ id, source, target, markerEnd, style, label, labe
   }
   const sides = facingSides(a, b);
   const offset = typeof data?.offset === 'number' ? data.offset : 0;
-  const p = anchor(a, sides.source, offset), q = anchor(b, sides.target, offset);
+  const fits = ports !== null && ports.source === sides.source && ports.target === sides.target;
+  const p = anchor(a, sides.source, fits ? ports.sourceOffset : offset), q = anchor(b, sides.target, fits ? ports.targetOffset : offset);
   const [path] = getBezierPath({
     sourceX: p.x, sourceY: p.y, sourcePosition: POS[sides.source], targetX: q.x, targetY: q.y, targetPosition: POS[sides.target],
   });

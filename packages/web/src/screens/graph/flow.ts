@@ -3,6 +3,7 @@ import { MarkerType, type Edge } from '@xyflow/react';
 import { CLASS_KINDS, type ArchitectureMap, type BranchGraph } from '@altum/core';
 import { compareStepNumbers, type CanvasEdge, type CanvasModel, type CanvasNode } from '../../model/canvas';
 import type { DiffMark } from '../../model/diff';
+import type { Ports } from './routing';
 
 export function edgeLabel(e: CanvasEdge): string {
   if (e.variant === 'helper') return '';
@@ -17,10 +18,11 @@ export function edgeLabel(e: CanvasEdge): string {
 
 /**
  * `lane`: lane index when the arrow detours around boxes in its way (see `assignLanes`).
- * `offset`: lateral shift (px) separating arrows between the same two boxes (see `pairOffsets`). A step's colour is
+ * `offset`: lateral shift (px) separating arrows between the same two boxes (see `pairOffsets`), used when `ports`
+ * (each end's side and shift, see `assignPorts`) no longer match the drawn sides. A step's colour is
  * carried in `--flow-color` (stroke is set in CSS) so highlight, diff and removed rules can override it.
  */
-export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: number, slot = 0): Edge {
+export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: number, slot = 0, ports?: Ports): Edge {
   const removed = e.status === 'removed';
   const step = e.variant === 'step';
   const helper = e.variant === 'helper';
@@ -38,7 +40,7 @@ export function toFlowEdge(e: CanvasEdge, extraClass = '', offset = 0, lane?: nu
   const withVar: CSSProperties | undefined = step && color !== undefined ? { ...(style ?? {}), ['--flow-color' as string]: color } : style;
   return {
     id: e.id, source: e.from, target: e.to, label: edgeLabel(e),
-    ...(step || helper ? { type: 'floating', data: { offset, slot, ...(lane !== undefined ? { lane } : {}) } } : {}),
+    ...(step || helper ? { type: 'floating', data: { offset, slot, ...(lane !== undefined ? { lane } : {}), ...(ports !== undefined ? { ports } : {}) } } : {}),
     ...(classes !== '' ? { className: classes } : {}),
     ...(helper ? {} : { markerEnd: { type: MarkerType.ArrowClosed, ...(color !== undefined && !e.violating ? { color } : {}) } }),
     ...(withVar !== undefined ? { style: withVar } : {}),
