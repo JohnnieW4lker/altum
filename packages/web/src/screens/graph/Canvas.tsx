@@ -16,12 +16,14 @@ import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
-import { cardSize } from '../../ui/cardSize';
+import { cardSize, measureText } from '../../ui/cardSize';
 import { reparentTarget } from './edit';
-import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
+import { EdgeLabelClick, FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
-import { assignLanes, assignPorts, layoutGeometry, obstacleIndex } from './routing';
-import { collapseModel, edgeFocusClass, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
+import { assignLanes, assignPorts, blocksStraight, layoutGeometry, obstacleIndex, type Ports } from './routing';
+import { edgeShape, placeLabels } from './edgeShape';
+import type { Rect } from './floating';
+import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
 
 const FRAME = { width: 220, height: 120 };
 const DRILLABLE = new Set(['block', 'module', 'layer', 'container', 'system']);
@@ -91,6 +93,43 @@ function ZoomLevelSync({ target }: { target: { current: HTMLDivElement | null } 
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName));
+
+/** Floating arrows draw their label in an HTML layer: it gets the arrow's classes (marks, fades) through `data.cls`. */
+function withLabelClass<E extends { className?: string; data?: Record<string, unknown>; type?: string }>(r: E, extra: string): E {
+  if (r.type !== 'floating') return r;
+  return { ...r, data: { ...(r.data ?? {}), cls: [r.className, extra].filter(Boolean).join(' ') } };
+}
+
+const LABEL_FONT = '600 11px';
+const LABEL_PAD = { x: 16, height: 20 };
+/** Long step labels are cut with "…" on the canvas (`.edge-label` max-width); the full text is in the tooltip. */
+const LABEL_MAX = 260;
+
+/**
+ * Where each labelled arrow's label sits along it (t): placed in drawing order so that no label covers a card (an
+ * open box's inside is free space) or another label. Uses the laid-out boxes, the same routes the arrows draw.
+ */
+function labelPlacement(
+  drawn: readonly CanvasEdge[], rects: ReadonlyMap<string, Rect>, parentOf: ReadonlyMap<string, string | undefined>,
+  nodes: readonly CanvasNode[], collapsed: ReadonlySet<string>, lanes: ReadonlyMap<string, number>,
+  ports: ReadonlyMap<string, Ports>, offsets: ReadonlyMap<string, number>, slots: ReadonlyMap<string, number>,
+): Map<string, number> {
+  const cards = nodes.flatMap((n) => {
+    const r = rects.get(n.id);
+    return r !== undefined && n.id !== UNPLACED_ID && (n.kind === 'node' || collapsed.has(n.id)) ? [r] : [];
+  });
+  const hitsOf = obstacleIndex(parentOf);
+  const items = drawn.flatMap((e) => {
+    const text = edgeLabel(e);
+    const a = rects.get(e.from), b = rects.get(e.to);
+    if (text === '' || a === undefined || b === undefined) return [];
+    const blocks = blocksStraight(a, b);
+    const hits = hitsOf(e.from, e.to).flatMap((id) => { const r = rects.get(id); return r !== undefined && blocks(r) ? [r] : []; });
+    const shape = edgeShape(a, b, hits, lanes.get(e.id) ?? 0, ports.get(e.id) ?? null, offsets.get(e.id) ?? 0, slots.get(e.id) ?? 0);
+    return [{ id: e.id, shape, width: Math.min(LABEL_MAX, measureText(text, LABEL_FONT) + LABEL_PAD.x), height: LABEL_PAD.height }];
+  });
+  return placeLabels(items, cards);
+}
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;
@@ -537,11 +576,14 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const { rects, parentOf } = layoutGeometry(vis.nodes, merged, sizeOf);
     const lanes = assignLanes(drawn, rects, parentOf);
     const ports = assignPorts(drawn, rects, parentOf);
+    const labelT = labelPlacement(drawn, rects, parentOf, vis.nodes, collapsed, lanes, ports, offsets, slots);
     return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
-    return toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0, ports.get(e.id));
+    const fe = toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0, ports.get(e.id));
+    const t = labelT.get(e.id);
+    return t !== undefined ? { ...fe, data: { ...fe.data, labelT: t } } : fe;
     });
-  })()), [merged, vis.edges, diffMarks, highlightedIds, outside]);
+  })()), [merged, vis.edges, vis.nodes, collapsed, diffMarks, highlightedIds, outside]);
 
   // While a new auto-layout is computing, keep showing the previous frame of this view instead of unmounting the
   // canvas (which would reset the viewport).
@@ -554,18 +596,17 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (selectedId === null && selectedEdge === null && changes === null && storyScene === null && nbrKept === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
-      if (e === undefined) return r;
+      if (e === undefined) return withLabelClass(r, '');
       const green = [stepFocusClass(e, selectedId), edgeSelectedClass(e, selectedEdge)].filter(Boolean).join(' ');
       const cls = [green, helperFocusClass(e, helperFocus), edgeLensClasses(e, changes, rippled?.edges ?? null),
         storyScene === null ? '' : e.id === storyScene.edge ? 'story-on' : 'story-off',
         nbrKept === null ? '' : nbrKept.near.has(e.from) && nbrKept.near.has(e.to) ? '' : 'nbr-off'].filter(Boolean).join(' ');
-      if (cls === '') return r;
+      if (cls === '') return withLabelClass(r, '');
       return {
-        ...r,
+        ...withLabelClass(r, cls),
         className: [r.className, cls].filter(Boolean).join(' '),
         ...(green !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
       };
@@ -641,6 +682,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const id = drawn !== undefined ? selectableEdgeId(drawn, new Set(Object.keys(graph.edges))) : Object.hasOwn(graph.edges, e.id) ? e.id : null;
     edit?.onSelect(id !== null ? { kind: 'edge', id } : null);
   }, [edit, graph.edges, vis.edges]);
+  const onLabelClick = useCallback((id: string) => { onEdgeClick(null, { id } as Edge); }, [onEdgeClick]);
   const onNodeContextMenu = useCallback((ev: React.MouseEvent, n: Node) => {
     if (edit === undefined) return;
     ev.preventDefault();
@@ -728,6 +770,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       </div>
       </div>
       <FloatingGeometry.Provider value={obstacles}>
+      <EdgeLabelClick.Provider value={onLabelClick}>
       <ReactFlow
         key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
         nodesDraggable={edit !== undefined} nodesConnectable={edit !== undefined}
@@ -742,6 +785,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         <Controls showInteractive={false} />
         <ZoomLevelSync target={canvasEl} />
       </ReactFlow>
+      </EdgeLabelClick.Provider>
       </FloatingGeometry.Provider>
       {navList.length > 0 && <FlowNavigator steps={navList} current={navCurrent} onGo={goToStep} story={story} onStory={setStory} />}
     </div>

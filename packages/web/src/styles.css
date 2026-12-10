@@ -242,6 +242,7 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .node-card.dimmed { opacity: 0.45; }
 .react-flow__node.dimmed-out { opacity: 0.25; }
 .react-flow__edge.dimmed-out { opacity: 0.25; }
+.edge-label.dimmed-out { opacity: 0.25; }
 /* Unseen-change ring and diff 'changed' use cyan so they never read as a status colour (in-progress is amber). */
 .node-card.highlighted { box-shadow: 0 0 0 3px #111, 0 0 0 6px #22d3ee; } /* dark gap keeps the status border readable */
 .node-card.removed { opacity: 0.6; }
@@ -278,14 +279,18 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__edge.edge-diff-removed .react-flow__edge-path { stroke: #e5484d; stroke-width: 2; stroke-dasharray: 4 3; opacity: 0.6; }
 /* Marked flow steps: beyond the colour, a wider glowing stroke and a label pill in the mark colour (flow.ts reads --mark*). */
 .react-flow__edge.edge-highlighted, .react-flow__edge.edge-diff-changed { --mark: #22d3ee; --mark-fill: color-mix(in srgb, #22d3ee 30%, #16181d); --mark-width: 2.5; }
+.edge-label.edge-highlighted, .edge-label.edge-diff-changed { --mark: #22d3ee; --mark-fill: color-mix(in srgb, #22d3ee 30%, #16181d); --mark-width: 2.5; }
 .react-flow__edge.edge-diff-added { --mark: #2a9d5c; --mark-fill: color-mix(in srgb, #2a9d5c 35%, #16181d); --mark-width: 2.5; }
+.edge-label.edge-diff-added { --mark: #2a9d5c; --mark-fill: color-mix(in srgb, #2a9d5c 35%, #16181d); --mark-width: 2.5; }
 .react-flow__edge.edge-diff-removed { --mark: #e5484d; --mark-fill: color-mix(in srgb, #e5484d 25%, #16181d); --mark-width: 2.5; }
+.edge-label.edge-diff-removed { --mark: #e5484d; --mark-fill: color-mix(in srgb, #e5484d 25%, #16181d); --mark-width: 2.5; }
 .react-flow__edge.edge-step.edge-highlighted .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-added .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-changed .react-flow__edge-path { stroke-width: 5; filter: drop-shadow(0 0 4px var(--mark)); }
 .react-flow__edge.edge-step.edge-diff-removed .react-flow__edge-path { stroke-width: 3.5; }
 /* Step focus (a class is selected): its steps turn green, wide and glowing, label pill included; after the mark rules so it wins. */
 .react-flow__edge.edge-step.edge-step-focus { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; }
+.edge-label.edge-step.edge-step-focus { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; }
 .react-flow__edge.edge-step.edge-step-focus .react-flow__edge-path { stroke: #4ade80; stroke-width: 5; filter: drop-shadow(0 0 5px #4ade80); }
 /* Helper lines: dotted and light enough to see on the dark canvas. After the highlight/diff rules so a change mark
    never paints them like a step; the focus rules below bring them forward. */
@@ -296,9 +301,11 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__edge.edge-helper.edge-helper-focus .react-flow__edge-path { stroke: #f1f3f5; stroke-width: 2.5; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(241, 243, 245, 0.6)); }
 .react-flow__edge.edge-helper.edge-helper-focus.selectable:focus .react-flow__edge-path { stroke: #f1f3f5; stroke-width: 2.5; stroke-dasharray: none; filter: drop-shadow(0 0 3px rgba(241, 243, 245, 0.6)); }
 .react-flow__edge.edge-helper.edge-helper-faded { opacity: 0.25; }
+.edge-label.edge-helper.edge-helper-faded { opacity: 0.25; }
 /* The selected line: green, wide, solid and glowing, whatever it is (step, helper, relation). Doubled class to beat
    React Flow's own selected/focus rules, whose stylesheet loads later. */
 .react-flow__edge.edge-selected { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; opacity: 1; }
+.edge-label.edge-selected { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; opacity: 1; }
 .react-flow__edge.edge-selected.edge-selected .react-flow__edge-path { stroke: #4ade80; stroke-width: 5; stroke-dasharray: none; filter: drop-shadow(0 0 5px #4ade80); }
 
 .node-card-touched { font-size: 11px; opacity: 0.75; line-height: 15px; }
@@ -332,6 +339,7 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__node.lens-removed .node-card-name { text-decoration: line-through; }
 .react-flow__node.lens-context { opacity: 0.38; }
 .react-flow__edge.edge-lens-context { opacity: 0.3; }
+.edge-label.edge-lens-context { opacity: 0.3; }
 .react-flow__edge.edge-lens-removed .react-flow__edge-path { stroke: #e5484d; stroke-dasharray: 4 3; }
 
 /* ripple: origin and what its change reaches (1 = direct, 2 = one step further); the rest steps back */
@@ -343,14 +351,17 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__node.ripple-2 { opacity: 0.8; }
 .react-flow__node.ripple-2 > .node-card { outline: 1.5px dashed #4ade80aa; outline-offset: 6px; }
 .react-flow__edge.edge-ripple { opacity: 1; }
+.edge-label.edge-ripple { opacity: 1; }
 .react-flow__edge.edge-ripple .react-flow__edge-path { stroke: #4ade80; stroke-width: 2.5; }
 .react-flow__edge.edge-ripple-off { opacity: 0.08; }
+.edge-label.edge-ripple-off { opacity: 0.08; }
 
 /* story mode: one flow step at a time */
 .react-flow__node.story-off { opacity: 0.1; }
 .react-flow__node.story-on { z-index: 1000 !important; }
 .react-flow__node.story-on > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #4ade80, 0 0 22px #4ade8066; }
 .react-flow__edge.story-off { opacity: 0.06; }
+.edge-label.story-off { opacity: 0.06; }
 .react-flow__edge.story-on .react-flow__edge-path { stroke-width: 4; filter: drop-shadow(0 0 5px #4ade80); }
 .flow-nav-row > button.flow-story-toggle { width: auto; padding: 0 10px; flex: none; }
 .flow-story-toggle.on { background: #4ade80; border-color: #4ade80; color: #0b0c0e; font-weight: 700; }
@@ -380,7 +391,8 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .graph-canvas[data-zoom='far'] .node-card:not(.frame) > * { visibility: hidden; }
 .graph-canvas[data-zoom='far'] .node-card:not(.frame) { opacity: 0.6; } /* on the card, so lens fades on the node still multiply */
 .graph-canvas[data-zoom='far'] .react-flow__edge-textwrapper,
-.graph-canvas[data-zoom='far'] .react-flow__edge-text { display: none; }
+.graph-canvas[data-zoom='far'] .react-flow__edge-text,
+.graph-canvas[data-zoom='far'] .edge-label { display: none; }
 .graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-desc,
 .graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-meta,
 .graph-canvas[data-zoom='mid'] .node-card:not(.frame) .node-card-touched { display: none; }
@@ -391,4 +403,17 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .canvas-focus { display: inline-flex; align-items: center; gap: 6px; }
 .react-flow__node.nbr-off { opacity: 0.08; }
 .react-flow__edge.nbr-off { opacity: 0.04; }
+.edge-label.nbr-off { opacity: 0.04; }
 .react-flow__node.nbr-origin > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px var(--accent); }
+
+/* arrow labels: drawn in the label layer above every line (placed off cards and other labels by the canvas) */
+.edge-label {
+  position: absolute; pointer-events: all; cursor: pointer; white-space: nowrap; padding: 1px 7px; border-radius: 8px;
+  max-width: 260px; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box;
+  font: 600 11px/16px Inter, system-ui, sans-serif; color: #fff;
+  background: var(--mark-fill, #16181d); border: var(--mark-width-px, 1.5px) solid var(--mark, var(--flow-color, #8a8f98));
+}
+.edge-label.edge-removed { text-decoration: line-through; }
+.edge-label.edge-selected, .edge-label.edge-step-focus, .edge-label.story-on { z-index: 1; }
+/* above the arrows (nested arrows are raised to the boxes' z-index), below raised cards (selected 1000, hover 2000) */
+.react-flow__edgelabel-renderer { z-index: 999; }
