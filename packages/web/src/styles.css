@@ -415,5 +415,10 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 }
 .edge-label.edge-removed { text-decoration: line-through; }
 .edge-label.edge-selected, .edge-label.edge-step-focus, .edge-label.story-on { z-index: 1; }
-/* above the arrows (nested arrows are raised to the boxes' z-index), below raised cards (selected 1000, hover 2000) */
+/*
+ * Arrows always stay in the background: React Flow lifts an arrow to the z-index of its deepest box, which drew it
+ * across shallower cards and the lane boxes' text. Every arrow is pinned to the bottom; boxes and cards (opaque) sit on
+ * top. Labels stay above the lines (placed off cards and lane headers), below raised cards (selected 1000, hover 2000).
+ */
+.react-flow__edges > svg { z-index: 0 !important; }
 .react-flow__edgelabel-renderer { z-index: 999; }

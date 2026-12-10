@@ -104,6 +104,8 @@ const LABEL_FONT = '600 11px';
 const LABEL_PAD = { x: 16, height: 20 };
 /** Long step labels are cut with "…" on the canvas (`.edge-label` max-width); the full text is in the tooltip. */
 const LABEL_MAX = 260;
+/** Height of an open box's header (name and one line of purpose) that labels keep clear of. */
+const LANE_HEADER = 46;
 
 /**
  * Where each labelled arrow's label sits along it (t): placed in drawing order so that no label covers a card (an
@@ -114,9 +116,11 @@ function labelPlacement(
   nodes: readonly CanvasNode[], collapsed: ReadonlySet<string>, lanes: ReadonlyMap<string, number>,
   ports: ReadonlyMap<string, Ports>, offsets: ReadonlyMap<string, number>, slots: ReadonlyMap<string, number>,
 ): Map<string, number> {
+  // Cards and closed boxes whole; an open box (lane) only its header strip, where its name and purpose are written.
   const cards = nodes.flatMap((n) => {
     const r = rects.get(n.id);
-    return r !== undefined && n.id !== UNPLACED_ID && (n.kind === 'node' || collapsed.has(n.id)) ? [r] : [];
+    if (r === undefined || n.id === UNPLACED_ID) return [];
+    return n.kind === 'node' || collapsed.has(n.id) ? [r] : [{ ...r, height: Math.min(r.height, LANE_HEADER) }];
   });
   const hitsOf = obstacleIndex(parentOf);
   const items = drawn.flatMap((e) => {
