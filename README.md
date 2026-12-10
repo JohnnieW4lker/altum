@@ -4,6 +4,8 @@
 
 <h1 align="center">Altum</h1>
 
+<h3 align="center"><i>Your code, told as a story.</i></h3>
+
 <p align="center"><b>See the change before the code.</b><br>
 Your AI agent draws what it is about to build as a living architecture graph. You read it, steer it, and watch it fill in while the code is written.</p>
 
