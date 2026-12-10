@@ -79,7 +79,7 @@ progress::-moz-progress-bar { background: var(--ok); }
 .home { display: grid; grid-template-columns: 300px minmax(0, 1fr); height: 100%; }
 .home-loading { padding: 24px; color: var(--muted); }
 .projects { padding: 14px 10px; overflow-y: auto; background: var(--surface); border-right: 1px solid var(--line); }
-.projects::before { content: 'Altum'; display: block; padding: 2px 8px 14px; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+.projects::before { content: 'Altum'; display: block; padding: 2px 8px 14px 34px; font-size: 16px; line-height: 22px; font-weight: 700; letter-spacing: -0.02em; background: url('/favicon.svg') no-repeat 8px 2px / 20px 20px; }
 .projects h2 { margin: 0 8px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .projects button { height: auto; padding: 4px 8px; border: 0; background: none; border-radius: 6px; justify-content: flex-start; font-weight: 500; text-align: left; white-space: normal; }
 .projects button:hover { background: var(--hover); }

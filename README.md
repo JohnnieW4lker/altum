@@ -1,8 +1,56 @@
-# Altum
+<p align="center">
+  <img src="docs/images/logo.svg" width="96" height="96" alt="Altum logo">
+</p>
 
-Altum is a local daemon and MCP server. AI coding agents use it to build a per-repo architecture map and per-branch proposal graphs (blocks, classes, edges, statuses) that you review before and while the code is written.
+<h1 align="center">Altum</h1>
 
-Status: the daemon, MCP server, REST/WebSocket API and web UI are done. `altum open` opens the UI; the text outline (`graph_render_text`) remains available for agents.
+<p align="center"><b>See the change before the code.</b><br>
+Your AI agent draws what it is about to build as a living architecture graph. You read it, steer it, and watch it fill in while the code is written.</p>
+
+<p align="center"><img src="docs/images/graph.png" alt="A branch graph: four layers, the classes of a card-checkout change, and the numbered steps of the Place order flow"></p>
+
+## Why
+
+Coding agents write code faster than anyone can review it. A 40-file diff tells you *what* changed, line by line, but not *how the pieces fit*: which class now talks to which, what happens first, what this breaks two layers away. So review becomes skimming, and design decisions slip through unseen.
+
+Altum moves review up a level. Before the agent writes code, it designs the change as a graph on your branch: the classes it will add or touch, where they live in your architecture, and the flows through them as numbered steps written in plain sentences. You review **that**: a picture you can take in at a glance and a story you can read from step 1 to the end. You fix the design where it is cheap to fix, then the agent implements it and marks each piece done as it goes.
+
+The main idea: **read code as a story, not as files.** A feature is a sequence of things that happen ("validate the request", "re-price the lines", "open a payment intent"), each with a sentence and an example of the data passing through. Altum keeps that story next to the code, scoped to the branch, for as long as the branch lives.
+
+## How it works
+
+```
+   map  ──▶  design  ──▶  review & edit  ──▶  implement
+ (once per   (per branch,   (you, in the       (agent marks nodes
+  repo)       by agent)      web UI)            in-progress / done)
+```
+
+1. **Map.** Once per repository the agent maps your architecture: layers, modules, their paths and dependency rules (for example "Domain may not depend on Infrastructure").
+2. **Design.** On each branch, the agent draws the change into that map: new, changed and removed classes, how they relate, and the flows through them. Every class gets a short description of what it does and why; every step gets a full sentence and, ideally, example data.
+3. **Review and edit.** You open the graph in the browser. Rename, move, add, delete or redraw anything. The agent sees exactly what you changed (`graph_changes`) and adapts.
+4. **Implement.** The agent writes the code and reports progress per node (`in-progress`, `done`, `missing`). The graph updates live, so you can see where the work stands at any moment.
+
+Altum is a local daemon. It talks to agents over MCP (Claude Code, Codex, Cursor and any MCP client) and serves the web UI. Your data stays in `~/.altum`; Altum never writes into your repositories.
+
+## Ways to read a graph
+
+**Story mode** steps through a flow one step at a time: what happens, between which classes, under which condition, with the example data. ← / → move, Esc leaves.
+
+<p align="center"><img src="docs/images/story.png" alt="Story mode on step 3: Create the order as PENDING_PAYMENT, with example data order A-1042"></p>
+
+**Change lens** colours everything by what the branch does to it: new, touched, removed or unchanged context. Click a class and its **ripple** lights up everything that uses it, directly and one step further: what you may break by changing it.
+
+<p align="center"><img src="docs/images/changes.png" alt="Change lens with the ripple of PaymentGateway: two direct users, one further"></p>
+
+**Focus** (or press F) keeps one class and its neighbours and fades the rest, so a busy graph becomes a small one.
+
+<p align="center"><img src="docs/images/focus.png" alt="Focus on SettlePaymentHandler with its one-step neighbourhood"></p>
+
+**Semantic zoom**: zoomed out, boxes show only their names and sizes; zoom in for descriptions and step labels. History lets you browse and diff any earlier revision.
+
+All lenses are views: they never move anything or change the design.
+
+<p align="center"><img src="docs/images/home.png" alt="Home screen: projects, branches and chats with progress"></p>
 
 ## Requirements
 
@@ -87,3 +135,5 @@ npm run e2e    # browser smoke (Playwright); first run: npx playwright install c
 ```
 
 `npm run e2e` starts its own daemon on a free port with a temporary `ALTUM_HOME` and a temporary git repo, and needs `npm run build` first.
+
+README screenshots come from a made-up demo shop: `node scripts/readme-screenshots.mjs` (after `npm run build`) regenerates them into `docs/images/` with its own temporary daemon.

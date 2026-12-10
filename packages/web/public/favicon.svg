@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Altum">
+  <defs>
+    <linearGradient id="altum-a" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="0.55" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+  </defs>
+  <!-- A geometric A: flat apex, straight legs, a crossbar set low. Drawn as paths, no font needed. -->
+  <path fill="url(#altum-a)" stroke="url(#altum-a)" stroke-width="14" stroke-linejoin="round" fill-rule="evenodd"
+    d="M72 448 L214 64 L298 64 L440 448 L344 448 L308.5 352 L203.5 352 L168 448 Z
+       M222.7 300 L289.3 300 L256 210 Z"/>
+</svg>
