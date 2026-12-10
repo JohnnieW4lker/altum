@@ -137,3 +137,7 @@ npm run e2e    # browser smoke (Playwright); first run: npx playwright install c
 `npm run e2e` starts its own daemon on a free port with a temporary `ALTUM_HOME` and a temporary git repo, and needs `npm run build` first.
 
 README screenshots come from a made-up demo shop: `node scripts/readme-screenshots.mjs` (after `npm run build`) regenerates them into `docs/images/` with its own temporary daemon.
+
+## License
+
+Altum is source-available under the [PolyForm Shield License 1.0.0](LICENSE). You may use, change and share it for any purpose, at work included, except to provide a product that competes with Altum. For anything that would compete, such as selling a derivative or offering it as a service, ask the author for permission.
