@@ -24,10 +24,19 @@ describe('NodeCard', () => {
     expect(card().classList.contains('status-done')).toBe(true);
   });
 
-  it('shows only the first line of the description', () => {
+  it('a card holds its whole description (CSS clamps it to two lines until hovered); a box only its first line', () => {
     render(<NodeCard data={data({ description: 'First line\nSecond line' })} />);
-    expect(screen.getByText('First line')).toBeTruthy();
-    expect(screen.queryByText(/Second line/)).toBeNull();
+    expect(document.querySelector('.node-card-desc')!.textContent).toBe('First line\nSecond line');
+    cleanup();
+    render(<NodeCard data={data({ description: 'First line\nSecond line', frame: true })} />);
+    expect(document.querySelector('.node-card-desc')!.textContent).toBe('First line');
+  });
+
+  it('shows the whole name, with break points between its words', () => {
+    render(<NodeCard data={data({ name: 'PairRetailAssortmentHandler' })} />);
+    const name = document.querySelector('.node-card-name')!;
+    expect(name.textContent).toBe('PairRetailAssortmentHandler');
+    expect(name.querySelectorAll('wbr')).toHaveLength(3);
   });
 
   it('shows hidden class count and progress', () => {

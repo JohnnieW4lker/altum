@@ -14,14 +14,13 @@ import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
 import { NodeCard, type NodeCardData } from '../../ui/NodeCard';
+import { cardSize } from '../../ui/cardSize';
 import { reparentTarget } from './edit';
 import { FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, assignPorts, layoutGeometry, obstacleIndex } from './routing';
 import { collapseModel, edgeFocusClass, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
 
-const LEAF = { width: 200, height: 72 };
-const HELPER = { width: 170, height: 61 }; // ~0.85 of LEAF: flow-mode helper classes
 const FRAME = { width: 220, height: 120 };
 const DRILLABLE = new Set(['block', 'module', 'layer', 'container', 'system']);
 const EMPTY: ReadonlySet<string> = new Set();
@@ -42,7 +41,8 @@ const edgeTypes = { floating: FloatingEdge };
 /** Colour of the selected line and of the steps touching the selected box (`.edge-selected`, `.edge-step-focus`). */
 const STEP_FOCUS = '#4ade80';
 
-export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? (n.data.role === 'helper' ? HELPER : LEAF) : FRAME);
+/** Cards are sized from their own text (whole name, two lines of description); boxes from their children. */
+export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? cardSize(n) : FRAME);
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;

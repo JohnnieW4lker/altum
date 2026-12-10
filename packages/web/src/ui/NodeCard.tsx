@@ -1,5 +1,7 @@
 import type { CanvasNode } from '../model/canvas';
+import { Fragment } from 'react';
 import { KindIcon } from './KindIcon';
+import { nameSegments } from './cardSize';
 
 export type NodeCardData = CanvasNode['data'] & {
   /** Render as a container header (children are separate React Flow nodes laid over it). */
@@ -18,7 +20,8 @@ export type NodeCardData = CanvasNode['data'] & {
 };
 
 export function NodeCard({ data, highlighted = false }: { data: NodeCardData; highlighted?: boolean }) {
-  const firstLine = data.description.split('\n')[0];
+  // A box shows one line of its description; a card all of it, clamped to two lines until hovered (CSS).
+  const desc = data.frame ? data.description.split('\n')[0] : data.description.trim();
   const removed = data.status === 'removed';
   const cls = [
     'node-card', `status-${data.status}`, data.isBlock ? 'block' : '', data.frame ? 'frame' : '',
@@ -31,7 +34,9 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
     <div className={cls} onDoubleClick={data.onOpen}>
       <div className="node-card-head">
         <KindIcon kind={data.nodeKind} />
-        <span className="node-card-name" style={removed ? { textDecoration: 'line-through' } : undefined}>{data.name}</span>
+        <span className="node-card-name" title={data.frame ? data.name : undefined} style={removed ? { textDecoration: 'line-through' } : undefined}>
+          {data.frame ? data.name : nameSegments(data.name).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}
+        </span>
         {stepNums.length > 0 && (
           <span
             className="node-card-badge" aria-label={`${stepNums.length === 1 ? 'step' : 'steps'} ${stepNums.join(', ')}`}
@@ -65,7 +70,7 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
           </button>
         )}
       </div>
-      {firstLine !== '' && <div className="node-card-desc">{firstLine}</div>}
+      {desc !== '' && <div className="node-card-desc">{desc}</div>}
       {data.touchedBy !== undefined && data.touchedBy.length > 0 && (
         <div className="node-card-touched">touched by: {data.touchedBy.join(', ')}</div>
       )}

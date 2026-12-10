@@ -288,9 +288,9 @@ describe('GraphScreen', () => {
 
   it('opening a pinned closed box pushes the pinned box to its right out of the way', async () => {
     const b = bundle();
-    // App is a top-level frame; its children are pinned side by side, the boxes closed (a closed box is 200 wide).
+    // App is a top-level frame; its children are pinned side by side, the boxes closed (a closed box is a 240-wide card).
     b.graph.layout = { canvas: {
-      PlaceOrder: { x: 20, y: 60 }, payments: { x: 240, y: 60, collapsed: true }, search: { x: 480, y: 60, collapsed: true },
+      PlaceOrder: { x: 20, y: 60 }, payments: { x: 320, y: 60, collapsed: true }, search: { x: 620, y: 60, collapsed: true },
     } };
     h.graph.mockResolvedValue(b);
     renderScreen();
@@ -303,10 +303,10 @@ describe('GraphScreen', () => {
       return { x: Number(m[1]), y: Number(m[2]), width: parseFloat(el.style.width), height: parseFloat(el.style.height) };
     };
     const box = (id: string) => { const b = abs(id), p = abs('arch:app'); return { ...b, x: b.x - p.x, y: b.y - p.y }; };
-    await waitFor(() => expect(box('payments').width).toBeGreaterThan(200));
+    await waitFor(() => expect(box('payments').width).toBeGreaterThan(240));
     const pay = box('payments');
     const search = box('search');
-    expect(pay).toMatchObject({ x: 240, y: 60 });
+    expect(pay).toMatchObject({ x: 320, y: 60 });
     expect(search.x >= pay.x + pay.width || search.y >= pay.y + pay.height).toBe(true); // moved clear of the opened box
     expect(box('PlaceOrder')).toMatchObject({ x: 20, y: 60 }); // left of it: untouched
   });
@@ -471,10 +471,13 @@ describe('useGraphDoc', () => {
     };
     const node = (id: string) => document.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
 
-    it('sizeOf gives helper classes the smaller size', () => {
-      const n = (role?: 'main' | 'helper') => ({ id: 'x', kind: 'node' as const, data: { role } as never });
+    it('sizeOf gives helper classes the narrower card', () => {
+      const n = (role?: 'main' | 'helper') => ({
+        id: 'x', kind: 'node' as const,
+        data: { name: 'X', nodeKind: 'class', status: 'proposed', description: 'One line.', dimmed: false, hiddenClassCount: 0, progress: null, isBlock: false, role } as never,
+      });
       expect(sizeOf(n('helper')).width).toBeLessThan(sizeOf(n('main')).width);
-      expect(sizeOf(n('helper')).height).toBeLessThan(sizeOf(n()).height);
+      expect(sizeOf(n('helper')).height).toBe(sizeOf(n()).height); // heights follow the text: same text, same height
     });
 
     it('no picker and no role classes without flow steps', async () => {

@@ -229,7 +229,7 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .sp-rule-text { flex: 1; overflow-wrap: anywhere; }
 
 /* canvas (React Flow): cards, arrows and marks */
-.node-card button { height: 18px; min-width: 18px; padding: 0 5px; font-size: 11px; border-radius: 4px; }
+.node-card button { height: 16px; min-width: 18px; line-height: 14px; padding: 0 5px; font-size: 11px; border-radius: 4px; }
 /* node cards */
 .node-card { box-sizing: border-box; width: 100%; height: 100%; padding: 6px 8px; border: 2.5px solid #8a8f98; border-radius: 6px; background: Canvas; color: CanvasText; font-size: 12px; overflow: hidden; }
 .node-card.frame { background: color-mix(in srgb, currentColor 4%, transparent); }
@@ -246,10 +246,19 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .node-card.status-done { border-color: #2a9d5c; }
 .node-card.status-missing { border-color: #e5484d; }
 .node-card.status-existing { border-color: #8a8f9899; border-style: dotted; }
-.node-card-head { display: flex; align-items: center; gap: 6px; }
-.node-card-name { font-weight: 600; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-card-desc { margin-top: 2px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-card-meta, .node-card-progress { opacity: 0.7; font-variant-numeric: tabular-nums; }
+.node-card-head { display: flex; align-items: flex-start; gap: 6px; }
+.node-card.frame .node-card-head { align-items: center; }
+/* Card text metrics match ui/cardSize.ts (CARD), which sizes each card so its whole name fits. */
+.node-card-name { font-weight: 600; flex: 1; min-width: 0; line-height: 16px; overflow-wrap: anywhere; }
+.node-card.frame .node-card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.node-card-desc { margin-top: 2px; opacity: 0.75; font-size: 11.5px; font-weight: 400; line-height: 15px; white-space: pre-line; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.node-card.frame .node-card-desc { display: block; white-space: nowrap; text-overflow: ellipsis; }
+/* Hover a card: it grows over its neighbours to show its whole description. */
+.react-flow__node-card:hover:not(:has(> .node-card.frame)) { z-index: 2000 !important; }
+.node-card:not(.frame):hover { height: auto; min-height: 100%; overflow: visible; opacity: 1; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55); }
+.node-card:not(.frame):hover .node-card-desc { display: block; -webkit-line-clamp: unset; opacity: 0.9; }
+.node-card-meta, .node-card-progress { opacity: 0.7; font-variant-numeric: tabular-nums; line-height: 15px; }
+.node-card .kind-icon { flex: none; margin-top: 0; }
 .node-card button { font: inherit; padding: 0 5px; cursor: pointer; }
 .kind-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; background: color-mix(in srgb, currentColor 15%, transparent); font-size: 10px; font-weight: 700; }
 .react-flow__edge.edge-step .react-flow__edge-path { stroke: var(--flow-color, #8a8f98); stroke-width: 2.5; }
@@ -287,10 +296,10 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__edge.edge-selected { --mark: #4ade80; --mark-fill: color-mix(in srgb, #4ade80 30%, #16181d); --mark-width: 2.5; opacity: 1; }
 .react-flow__edge.edge-selected.edge-selected .react-flow__edge-path { stroke: #4ade80; stroke-width: 5; stroke-dasharray: none; filter: drop-shadow(0 0 5px #4ade80); }
 
-.node-card-touched { font-size: 11px; opacity: 0.75; }
+.node-card-touched { font-size: 11px; opacity: 0.75; line-height: 15px; }
 
 /* flow mode */
 .node-card.role-main { border-width: 3.5px; font-weight: 600; }
 .node-card.role-helper { opacity: 0.75; font-size: 11px; }
 /* step badge: capped so the name keeps room; the full list is in its title and aria-label */
-.node-card-badge { flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 0 6px; border-radius: 9px; background: CanvasText; color: Canvas; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+.node-card-badge { flex-shrink: 0; font-size: 11px; line-height: 16px; font-weight: 700; padding: 0 6px; border-radius: 9px; background: CanvasText; color: Canvas; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
