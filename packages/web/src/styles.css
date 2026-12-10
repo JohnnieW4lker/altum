@@ -345,3 +345,22 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .react-flow__edge.edge-ripple { opacity: 1; }
 .react-flow__edge.edge-ripple .react-flow__edge-path { stroke: #4ade80; stroke-width: 2.5; }
 .react-flow__edge.edge-ripple-off { opacity: 0.08; }
+
+/* story mode: one flow step at a time */
+.react-flow__node.story-off { opacity: 0.1; }
+.react-flow__node.story-on { z-index: 1000 !important; }
+.react-flow__node.story-on > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #4ade80, 0 0 22px #4ade8066; }
+.react-flow__edge.story-off { opacity: 0.06; }
+.react-flow__edge.story-on .react-flow__edge-path { stroke-width: 4; filter: drop-shadow(0 0 5px #4ade80); }
+.flow-nav-row > button.flow-story-toggle { width: auto; padding: 0 10px; flex: none; }
+.flow-story-toggle.on { background: #4ade80; border-color: #4ade80; color: #0b0c0e; font-weight: 700; }
+.flow-nav.story { width: min(620px, calc(100% - 140px)); }
+.flow-story { margin: 2px 4px 8px; padding: 10px 12px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); }
+.flow-story-head { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); }
+.flow-story-num { min-width: 26px; height: 20px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; background: #4ade80; color: #0b0c0e; font-weight: 700; font-variant-numeric: tabular-nums; }
+.flow-story-title { margin-top: 6px; font-size: 15px; font-weight: 600; color: var(--ink); line-height: 1.3; }
+.flow-story-route { margin-top: 4px; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.flow-story-route b { color: var(--ink); font-weight: 600; }
+.flow-story-when { margin-top: 4px; font-size: 12px; color: #f59e0b; }
+.flow-story-example { display: block; margin-top: 8px; padding: 6px 8px; border-radius: 6px; background: var(--bg); font: 12px/1.4 var(--mono); color: #4ade80; white-space: pre-wrap; overflow-wrap: anywhere; }
+.flow-nav-caption code { font: 11.5px var(--mono); color: #4ade80; }

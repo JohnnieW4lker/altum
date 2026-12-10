@@ -37,6 +37,8 @@ export interface CanvasEdge {
   color?: string;
   stepNumbers?: string[];
   when?: string;
+  /** flow steps: a sample of what the step passes on */
+  example?: string;
 }
 
 export interface CanvasModel {
@@ -305,6 +307,7 @@ function flowMode(
         id: e.id, from: e.from, to: e.to, kinds: ['flow'], count: 1, status: e.status, violating: violatingIds.has(e.id),
         variant: 'step', flow: f.name, color, stepNumbers: nums,
         ...(e.label !== undefined ? { label: e.label } : {}), ...(e.when !== undefined ? { when: e.when } : {}),
+        ...(e.example !== undefined ? { example: e.example } : {}),
       });
     }
   }

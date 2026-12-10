@@ -11,7 +11,7 @@ import { flowLayout } from '../../model/flowLayout';
 import { hideNodes, loadHidden, saveHidden } from '../../model/filter';
 import { Legend } from './Legend';
 import { LensBar, type RippleInfo } from './LensBar';
-import { changeClasses, loadLens, ripple as rippleOf, saveLens, toDrawn, type ChangeClass, type Lens } from '../../model/lens';
+import { changeClasses, loadLens, ripple as rippleOf, saveLens, toDrawn, withAncestors, type ChangeClass, type Lens } from '../../model/lens';
 import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
@@ -474,6 +474,15 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const info: RippleInfo = { name: graph.nodes[origin].name, direct: lv.filter((l) => l === 1).length, indirect: lv.filter((l) => l === 2).length };
     return { drawn, edges: r.edges, info };
   }, [changes, origin, graph, vis.nodes, parentIndex]);
+  // Story mode: only the current step's two cards (with their boxes) and its arrow stay at full strength.
+  const [story, setStory] = useState(false);
+  const storyScene = useMemo(() => {
+    if (!story || navCurrent === null) return null;
+    const drawn = vis.edges.find((e) => e.id === navCurrent || (e.memberIds ?? []).includes(navCurrent));
+    if (drawn === undefined) return null;
+    const parentOf = new Map(vis.nodes.map((n) => [n.id, n.parentId]));
+    return { edge: drawn.id, ends: new Set([drawn.from, drawn.to]), boxes: withAncestors([drawn.from, drawn.to], parentOf) };
+  }, [story, navCurrent, vis]);
   const clearRipple = useCallback(() => { if (edit !== undefined) edit.onSelect(null); else setPick(null); }, [edit]);
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
@@ -499,13 +508,14 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (selectedId === null && selectedEdge === null && changes === null) return routedEdges;
+    if (selectedId === null && selectedEdge === null && changes === null && storyScene === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
       if (e === undefined) return r;
       const green = [stepFocusClass(e, selectedId), edgeSelectedClass(e, selectedEdge)].filter(Boolean).join(' ');
-      const cls = [green, helperFocusClass(e, helperFocus), edgeLensClasses(e, changes, rippled?.edges ?? null)].filter(Boolean).join(' ');
+      const cls = [green, helperFocusClass(e, helperFocus), edgeLensClasses(e, changes, rippled?.edges ?? null),
+        storyScene === null ? '' : e.id === storyScene.edge ? 'story-on' : 'story-off'].filter(Boolean).join(' ');
       if (cls === '') return r;
       return {
         ...r,
@@ -513,7 +523,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         ...(green !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
       };
     });
-  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus, changes, rippled]);
+  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus, changes, rippled, storyScene]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
@@ -524,10 +534,13 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     () => builtFlowNodes.map((n) => ({
       ...n,
       ...(Object.hasOwn(dragPos, n.id) ? { position: dragPos[n.id] } : {}),
-      ...withClass(n.className, nodeLensClasses(n.id, n.data.frame === true, changes, rippled?.drawn ?? null)),
+      ...withClass(n.className, [
+        nodeLensClasses(n.id, n.data.frame === true, changes, rippled?.drawn ?? null),
+        storyScene === null ? '' : storyScene.ends.has(n.id) ? 'story-on' : storyScene.boxes.has(n.id) ? '' : 'story-off',
+      ].filter(Boolean).join(' ')),
       selected: n.id === selectedId,
     })),
-    [builtFlowNodes, dragPos, selectedId, changes, rippled],
+    [builtFlowNodes, dragPos, selectedId, changes, rippled, storyScene],
   );
   const onNodesChange = useCallback<OnNodesChange<Node<FlowData>>>((changes) => {
     const moves = changes.getByType('position').filter((c) => c.position !== undefined);
@@ -666,7 +679,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         <Controls showInteractive={false} />
       </ReactFlow>
       </FloatingGeometry.Provider>
-      {navList.length > 0 && <FlowNavigator steps={navList} current={navCurrent} onGo={goToStep} />}
+      {navList.length > 0 && <FlowNavigator steps={navList} current={navCurrent} onGo={goToStep} story={story} onStory={setStory} />}
     </div>
   );
 }

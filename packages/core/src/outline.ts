@@ -129,7 +129,7 @@ export function renderOutline(opts: {
       lines.push(`  ${f.name}`);
       for (const s of f.steps) {
         const e = s.edge;
-        lines.push(`    ${s.number}${e.when ? ` [${e.when}]` : ''} ${nameOf(e.from)} → ${nameOf(e.to)}${e.label ? `: ${e.label}` : ''} (${e.id})`);
+        lines.push(`    ${s.number}${e.when ? ` [${e.when}]` : ''} ${nameOf(e.from)} → ${nameOf(e.to)}${e.label ? `: ${e.label}` : ''}${e.example ? ` e.g. ${e.example}` : ''} (${e.id})`);
       }
     }
   }

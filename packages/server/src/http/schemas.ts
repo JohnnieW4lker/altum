@@ -39,12 +39,13 @@ const nodePatch = z.object({
 
 export const edgeInput = z.object({
   id: elementId.optional(), from: str, to: str, kind: edgeKind, label: str.optional(), status: status.optional(),
-  flow: str.optional(), after: str.optional(), when: str.optional(),
+  flow: str.optional(), after: str.optional(), when: str.optional(), example: str.optional(),
 }).strict();
 
 const edgePatch = z.object({
   kind: edgeKind.optional(), label: str.nullable().optional(), status: status.optional(),
   flow: str.nullable().optional(), after: str.nullable().optional(), when: str.nullable().optional(),
+  example: str.nullable().optional(),
 }).strict();
 
 export const opSchema = z.discriminatedUnion('op', [

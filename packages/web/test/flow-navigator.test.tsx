@@ -78,4 +78,25 @@ describe('flow navigator (wiring)', () => {
     await screen.findByText('Stripe');
     expect(screen.queryByRole('navigation', { name: 'Flow steps' })).toBeNull();
   });
+
+  it('story mode starts at the first step, shows a scene card with the example and steps with the arrow keys', async () => {
+    const g = graph();
+    g.edges.p1 = { ...g.edges.p1, example: 'order #42, 19.90 EUR' };
+    render(<Canvas {...props} graph={g} flow="pay" readOnly />);
+    await screen.findByText('Stripe');
+    fireEvent.click(screen.getByRole('button', { name: 'Story' }));
+    const nav = screen.getByRole('navigation', { name: 'Flow steps' });
+    expect(nav.textContent).toContain('Step 1 of 3');
+    expect(nav.textContent).toContain('order #42, 19.90 EUR');
+    const nodeEl = (id: string) => document.querySelector(`.react-flow__node[data-id="${id}"]`);
+    expect(nodeEl('Order')?.classList.contains('story-on')).toBe(true);
+    expect(nodeEl('Stripe')?.classList.contains('story-on')).toBe(true);
+    expect(nodeEl('Mailer')?.classList.contains('story-off')).toBe(true);
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(nav.textContent).toContain('Step 2 of 3');
+    expect(nav.textContent).toContain('only when paid');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Story' }).getAttribute('aria-pressed')).toBe('false');
+    expect(nav.textContent).not.toContain('Step 2 of 3');
+  });
 });

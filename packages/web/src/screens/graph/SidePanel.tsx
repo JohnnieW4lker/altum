@@ -395,6 +395,7 @@ function EdgePanel({ edge, doc, flow: pickedFlow = null, onApply, onDelete, onCl
           <SelectField label="Follows" value={edge.after ?? ''} options={follows} onChange={(v) => { void set({ after: v === '' ? null : v }); }} />
         </>
       )}
+      <TextField label="Example data" value={edge.example ?? ''} commit={(text) => set({ example: text.trim() === '' ? null : text.trim() })} />
       <SelectField label="Status" value={edge.status} options={opt(STATUSES)} onChange={(v) => { void set({ status: v as GEdge['status'] }); }} />
       <dl className="sp-meta">
         <div><dt>Created by</dt><dd>{edge.createdBy}</dd></div>

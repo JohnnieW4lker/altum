@@ -101,6 +101,14 @@ describe('invertRecord / docAtRevision', () => {
     const ops = JSON.parse(JSON.stringify(invertRecord(record)));
     expect(strip(applyOps(doc, ops, A).doc)).toEqual(strip(g));
   });
+  it('an edge carries example data, set on add, changed and cleared by update', () => {
+    const g = mkGraph([{ id: 'a', kind: 'class', name: 'A' }, { id: 'b', kind: 'class', name: 'B' }]);
+    const added = applyOps(g, [{ op: 'addEdge', edge: { id: 'e', from: 'a', to: 'b', kind: 'flow', flow: 'f', example: 'SKU-1' } }], A).doc;
+    expect(added.edges.e!.example).toBe('SKU-1');
+    const { doc, record } = applyOps(added, [{ op: 'updateEdge', id: 'e', set: { example: 'SKU-2' } }], A);
+    expect(record.changes[0]!.fields).toEqual(['example']);
+    expect(applyOps(doc, [{ op: 'updateEdge', id: 'e', set: { example: null } }], A).doc.edges.e).not.toHaveProperty('example');
+  });
   it('null clears an optional field; unknown patch keys throw with opIndex', () => {
     const g = mkGraph([{ id: 'a', kind: 'class', name: 'A', codeRef: 'x.ts' }]);
     expect(applyOps(g, [{ op: 'updateNode', id: 'a', set: { codeRef: null } }], A).doc.nodes.a).not.toHaveProperty('codeRef');
