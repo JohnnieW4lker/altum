@@ -139,12 +139,17 @@ progress::-moz-progress-bar { background: var(--ok); }
 .graph-canvas { position: relative; flex: 1; min-width: 0; min-height: 0; }
 
 /* floating canvas controls */
+.canvas-top {
+  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px;
+  pointer-events: none;
+}
+.canvas-top > * { pointer-events: auto; }
 .canvas-tools {
-  position: absolute; top: 10px; right: 10px; z-index: 5; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  justify-content: flex-end; max-width: calc(100% - 20px); padding: 5px; border: 1px solid var(--line); border-radius: 10px;
+  margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  justify-content: flex-end; min-width: 0; padding: 5px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--glass); backdrop-filter: blur(10px); box-shadow: var(--shadow);
 }
-.canvas-flow, .canvas-spacing { display: inline-flex; align-items: center; gap: 6px; padding-left: 6px; font-size: 12px; color: var(--muted); }
+.canvas-flow, .canvas-spacing, .canvas-lens { display: inline-flex; align-items: center; gap: 6px; padding-left: 6px; font-size: 12px; color: var(--muted); }
 .canvas-flow select { max-width: 240px; }
 .flow-nav {
   position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 5; width: max-content; max-width: min(780px, calc(100% - 140px));
@@ -303,3 +308,40 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .node-card.role-helper { opacity: 0.75; font-size: 11px; }
 /* step badge: capped so the name keeps room; the full list is in its title and aria-label */
 .node-card-badge { flex-shrink: 0; font-size: 11px; line-height: 16px; font-weight: 700; padding: 0 6px; border-radius: 9px; background: CanvasText; color: Canvas; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
+
+/* change lens: what this branch adds, touches and removes; ripple of a picked card */
+.lens-bar {
+  flex: 0 1 340px; min-width: 200px; padding: 7px 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--glass); backdrop-filter: blur(10px); box-shadow: var(--shadow);
+  font-size: 12px; color: var(--muted);
+}
+.lens-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.lens-chip { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 10px; border: 1.5px solid; }
+.lens-chip b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.lens-chip-new { border-color: #2a9d5c; }
+.lens-chip-touched { border-color: #f59e0b; }
+.lens-chip-removed { border-color: #e5484d; border-style: dashed; }
+.lens-chip-context { border-color: var(--line-strong); }
+.lens-ripple { margin-top: 6px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.lens-ripple b { color: var(--ink); }
+.lens-clear { height: 18px; min-width: 18px; padding: 0 4px; margin-left: 2px; }
+
+.react-flow__node.lens-new > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4.5px #2a9d5c; }
+.react-flow__node.lens-touched > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4.5px #f59e0b; }
+.react-flow__node.lens-removed > .node-card { box-shadow: 0 0 0 2px #e5484d; border-style: dashed; opacity: 0.6; }
+.react-flow__node.lens-removed .node-card-name { text-decoration: line-through; }
+.react-flow__node.lens-context { opacity: 0.38; }
+.react-flow__edge.edge-lens-context { opacity: 0.3; }
+.react-flow__edge.edge-lens-removed .react-flow__edge-path { stroke: #e5484d; stroke-dasharray: 4 3; }
+
+/* ripple: origin and what its change reaches (1 = direct, 2 = one step further); the rest steps back */
+.react-flow__node.ripple-off { opacity: 0.14; }
+.react-flow__node.ripple-0 { opacity: 1; z-index: 1000 !important; }
+.react-flow__node.ripple-0 > .node-card { box-shadow: 0 0 0 2px var(--bg), 0 0 0 5px #4ade80, 0 0 18px #4ade8088; }
+.react-flow__node.ripple-1 { opacity: 1; }
+.react-flow__node.ripple-1 > .node-card { outline: 2px solid #4ade80; outline-offset: 6px; }
+.react-flow__node.ripple-2 { opacity: 0.8; }
+.react-flow__node.ripple-2 > .node-card { outline: 1.5px dashed #4ade80aa; outline-offset: 6px; }
+.react-flow__edge.edge-ripple { opacity: 1; }
+.react-flow__edge.edge-ripple .react-flow__edge-path { stroke: #4ade80; stroke-width: 2.5; }
+.react-flow__edge.edge-ripple-off { opacity: 0.08; }

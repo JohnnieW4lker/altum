@@ -10,6 +10,8 @@ import { UNPLACED_ID, canvasView, defaultOpen, mapView, type CanvasEdge, type Ca
 import { flowLayout } from '../../model/flowLayout';
 import { hideNodes, loadHidden, saveHidden } from '../../model/filter';
 import { Legend } from './Legend';
+import { LensBar, type RippleInfo } from './LensBar';
+import { changeClasses, loadLens, ripple as rippleOf, saveLens, toDrawn, type ChangeClass, type Lens } from '../../model/lens';
 import { FlowNavigator, navSteps } from './FlowNavigator';
 import { SPACING, autoLayout, dragPositions, loadSpacing, mergeLayout, saveSpacing, type Box, type SavedLayout, type Spacing } from '../../model/layout';
 import type { DiffMark } from '../../model/diff';
@@ -43,6 +45,34 @@ const STEP_FOCUS = '#4ade80';
 
 /** Cards are sized from their own text (whole name, two lines of description); boxes from their children. */
 export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? cardSize(n) : FRAME);
+
+const withClass = (base: string | undefined, extra: string): { className?: string } => {
+  const c = [base, extra].filter(Boolean).join(' ');
+  return c === '' ? {} : { className: c };
+};
+
+/** Change lens classes of a drawn box: its change class (cards only), and its ripple level or `ripple-off`. */
+function nodeLensClasses(id: string, frame: boolean, changes: ReadonlyMap<string, ChangeClass> | null, ripple: ReadonlyMap<string, number> | null): string {
+  const out: string[] = [];
+  const c = !frame ? changes?.get(id) : undefined;
+  if (c !== undefined) out.push(`lens-${c}`);
+  if (ripple !== null) {
+    const l = ripple.get(id);
+    if (l !== undefined) out.push(`ripple-${l}`); else if (!frame) out.push('ripple-off');
+  }
+  return out.join(' ');
+}
+
+/** Change lens classes of a drawn line: new if any edge it stands for is new, removed if all are, else context. */
+function edgeLensClasses(e: CanvasEdge, changes: ReadonlyMap<string, ChangeClass> | null, ripple: ReadonlySet<string> | null): string {
+  if (changes === null) return '';
+  const ids = e.memberIds ?? [e.id];
+  const cs = ids.map((id) => changes.get(id)).filter((c): c is ChangeClass => c !== undefined);
+  const out: string[] = [];
+  if (cs.length > 0) out.push(cs.includes('new') ? 'edge-lens-new' : cs.every((c) => c === 'removed') ? 'edge-lens-removed' : 'edge-lens-context');
+  if (ripple !== null) out.push(ids.some((id) => ripple.has(id)) ? 'edge-ripple' : 'edge-ripple-off');
+  return out.join(' ');
+}
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
   let d = 0;
@@ -415,6 +445,36 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     ? (selectedEdge0 !== null && navList.some((x) => x.id === selectedEdge0) ? selectedEdge0 : null)
     : (navLocal !== null && navList.some((x) => x.id === navLocal) ? navLocal : null);
   const selectedEdge = selectedEdge0 ?? (edit === undefined ? navCurrent : null);
+
+  // Change lens: each element's change class, and the ripple of the picked card (the selection, or a click in a
+  // read-only view). Lenses only add classes: nothing is re-laid out.
+  const [lens, setLens] = useState<Lens>(loadLens);
+  const [pick, setPick] = useState<string | null>(null);
+  const origin = selectedId ?? (edit === undefined ? pick : null);
+  const changes = useMemo(() => (lens === 'changes' && !isMap ? changeClasses(graph) : null), [lens, isMap, graph]);
+  const lensCounts = useMemo(() => {
+    const c: Record<ChangeClass, number> = { new: 0, touched: 0, removed: 0, context: 0 };
+    if (changes === null) return c;
+    for (const n of fullModel.nodes) {
+      const k = n.kind === 'node' ? changes.get(n.id) : undefined;
+      if (k !== undefined) c[k]++;
+    }
+    return c;
+  }, [changes, fullModel]);
+  const rippled = useMemo(() => {
+    if (changes === null || origin === null || !Object.hasOwn(graph.nodes, origin)) return null;
+    const r = rippleOf(graph, origin, 2);
+    const drawnIds = new Set(vis.nodes.map((n) => n.id));
+    const drawn = new Map<string, number>();
+    for (const [id, lvl] of r.levels) {
+      const d = toDrawn(id, drawnIds, parentIndex);
+      if (d !== null && (drawn.get(d) ?? 9) > lvl) drawn.set(d, lvl);
+    }
+    const lv = [...r.levels.values()];
+    const info: RippleInfo = { name: graph.nodes[origin].name, direct: lv.filter((l) => l === 1).length, indirect: lv.filter((l) => l === 2).length };
+    return { drawn, edges: r.edges, info };
+  }, [changes, origin, graph, vis.nodes, parentIndex]);
+  const clearRipple = useCallback(() => { if (edit !== undefined) edit.onSelect(null); else setPick(null); }, [edit]);
   const builtEdges = useMemo(() => (merged === null ? null : (() => {
     const drawn = vis.edges.filter((x) => x.variant !== undefined);
     const offsets = pairOffsets(drawn);
@@ -439,13 +499,13 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // selection is the end of a drawn helper line (an open box or a class with no helpers fades nothing).
   const helperFocus = vis.edges.some((e) => e.variant === 'helper' && (e.from === selectedId || e.to === selectedId)) ? selectedId : null;
   const flowEdges = useMemo(() => {
-    if (selectedId === null && selectedEdge === null) return routedEdges;
+    if (selectedId === null && selectedEdge === null && changes === null) return routedEdges;
     const byId = new Map(vis.edges.map((e) => [e.id, e]));
     return routedEdges.map((r) => {
       const e = byId.get(r.id);
       if (e === undefined) return r;
       const green = [stepFocusClass(e, selectedId), edgeSelectedClass(e, selectedEdge)].filter(Boolean).join(' ');
-      const cls = [green, helperFocusClass(e, helperFocus)].filter(Boolean).join(' ');
+      const cls = [green, helperFocusClass(e, helperFocus), edgeLensClasses(e, changes, rippled?.edges ?? null)].filter(Boolean).join(' ');
       if (cls === '') return r;
       return {
         ...r,
@@ -453,7 +513,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         ...(green !== '' && typeof r.markerEnd === 'object' ? { markerEnd: { ...r.markerEnd, color: STEP_FOCUS } } : {}),
       };
     });
-  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus]);
+  }, [routedEdges, vis.edges, selectedId, selectedEdge, helperFocus, changes, rippled]);
   // Obstacle ids per arrow, derived once per drawn node structure (not per drag frame) and shared by floating edges.
   const obstacles = useMemo(() => obstacleIndex(new Map(builtFlowNodes.map((n) => [n.id, n.parentId]))), [builtFlowNodes]);
 
@@ -464,9 +524,10 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     () => builtFlowNodes.map((n) => ({
       ...n,
       ...(Object.hasOwn(dragPos, n.id) ? { position: dragPos[n.id] } : {}),
+      ...withClass(n.className, nodeLensClasses(n.id, n.data.frame === true, changes, rippled?.drawn ?? null)),
       selected: n.id === selectedId,
     })),
-    [builtFlowNodes, dragPos, selectedId],
+    [builtFlowNodes, dragPos, selectedId, changes, rippled],
   );
   const onNodesChange = useCallback<OnNodesChange<Node<FlowData>>>((changes) => {
     const moves = changes.getByType('position').filter((c) => c.position !== undefined);
@@ -510,6 +571,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     edit.onConnect(c.source, c.target);
   }, [edit]);
   const onNodeClick = useCallback((_: unknown, n: Node) => {
+    setPick(Object.hasOwn(graph.nodes, n.id) ? n.id : null);
     edit?.onSelect(Object.hasOwn(graph.nodes, n.id) ? { kind: 'node', id: n.id } : null);
   }, [edit, graph.nodes]);
   const onEdgeClick = useCallback((_: unknown, e: Edge) => {
@@ -541,6 +603,8 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
 
   return (
     <div className="graph-canvas">
+      <div className="canvas-top">
+      {changes !== null && <LensBar counts={lensCounts} ripple={rippled?.info ?? null} onClearRipple={clearRipple} />}
       <div className="canvas-tools">
         {!isMap && <Legend model={fullModel} hidden={hidden} onToggle={toggleHidden} />}
         {model.mode === 'flows' && !isMap && (
@@ -561,6 +625,18 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
             {onDeleteFlow !== undefined && <button type="button" className="danger" onClick={() => onDeleteFlow(flow)}>Delete flow</button>}
           </>
         )}
+        {!isMap && (
+          <label className="canvas-lens">Lens{' '}
+            <select
+              value={lens}
+              title="Changes: colour what this branch adds, touches and removes; pick a card to see what its change reaches."
+              onChange={(ev) => { const v = ev.target.value as Lens; saveLens(v); setLens(v); }}
+            >
+              <option value="plain">Plain</option>
+              <option value="changes">Changes</option>
+            </select>
+          </label>
+        )}
         <label className="canvas-spacing">Spacing{' '}
         <select
           value={spacing}
@@ -574,6 +650,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         </label>
         {!readOnly && <button type="button" onClick={() => { void tidy(); }}>Tidy</button>}
       </div>
+      </div>
       <FloatingGeometry.Provider value={obstacles}>
       <ReactFlow
         key={key} nodes={flowNodes} edges={flowEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -582,7 +659,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         onNodesChange={onNodesChange}
         onNodeDragStop={(e, n) => { void onNodeDragStop(e, n); }}
         onConnect={onConnect} onNodeClick={onNodeClick} onEdgeClick={onEdgeClick}
-        onPaneClick={() => edit?.onSelect(null)}
+        onPaneClick={() => { setPick(null); edit?.onSelect(null); }}
         onNodeContextMenu={onNodeContextMenu} onPaneContextMenu={onPaneContextMenu}
       >
         <Background />
