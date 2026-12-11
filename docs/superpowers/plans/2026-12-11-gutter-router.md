@@ -14,7 +14,7 @@
 
 - Pure functions in `packages/web/src/screens/graph/`; no new dependencies.
 - Obstacles: cards (nodes with no drawn children) whole, open boxes only their header strip (`LANE_HEADER` = 46px), inflated by `MARGIN` = 8px.
-- Separation in a shared gap: preferred 24px, minimum 10px.
+- Separation in a shared gap: preferred 32px, minimum 10px; arrow ends on one card side 28px apart.
 - Only `variant === 'step'` arrows are routed; helper lines keep their curves.
 - Routing 150 cards / 150 arrows stays well under 100ms.
 

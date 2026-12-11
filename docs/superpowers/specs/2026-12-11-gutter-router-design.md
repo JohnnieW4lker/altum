@@ -47,11 +47,11 @@ may pick any of the four sides, preferring the one facing the other end.
 
 **Nudging.** After all paths are found, collinear segments that share a stretch of the same gap form a bundle. A
 bundle's arrows are ordered by where they come from and go to (so they do not cross on entering and leaving) and
-spread evenly across the free width of the gap, with a minimum separation (10px) and a preferred one (24px). Ports on
+spread evenly across the free width of the gap, with a minimum separation (10px) and a preferred one (32px). Ports on
 one card side are spread the same way (today's `assignPorts`, reused).
 
 **Gaps that grow.** The layout and the router run in two passes: lay out, route, count the arrows each column gap and
-row gap carries, widen those gaps to fit `count × 24px + margins`, lay out again with those gaps, route again. Only
+row gap carries, widen those gaps to fit `(count + 1) × 32px`, lay out again with those gaps, route again. Only
 flow mode's swimlane layout (`flowLayout`) takes per-gap widths; relations mode (ELK) keeps its spacing.
 
 **Drawing.** The canvas computes routes once per layout (in the memo that builds edges today) and passes each arrow's
