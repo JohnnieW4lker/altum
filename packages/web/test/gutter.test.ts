@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import { MARGIN, MIN_SEP, routeArrows, type Obstacle } from '../src/screens/graph/gutter';
+import type { Rect } from '../src/screens/graph/floating';
+import type { Pt } from '../src/screens/graph/routing';
+
+const card = (id: string, x: number, y: number, width = 200, height = 60): Obstacle => ({ id, rect: { x, y, width, height } });
+const endsOf = (obs: Obstacle[]) => new Map(obs.map((o) => [o.id, o.rect]));
+
+/** Whether the segment p–q passes strictly through the inside of r. */
+function crossesInside(p: Pt, q: Pt, r: Rect): boolean {
+  const eps = 0.01;
+  if (p.x === q.x) {
+    const lo = Math.min(p.y, q.y), hi = Math.max(p.y, q.y);
+    return p.x > r.x + eps && p.x < r.x + r.width - eps && hi > r.y + eps && lo < r.y + r.height - eps;
+  }
+  const lo = Math.min(p.x, q.x), hi = Math.max(p.x, q.x);
+  return p.y > r.y + eps && p.y < r.y + r.height - eps && hi > r.x + eps && lo < r.x + r.width - eps;
+}
+
+function expectClean(pts: Pt[], obstacles: Obstacle[], ends: [string, string]) {
+  expect(pts.length).toBeGreaterThanOrEqual(2);
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p = pts[i], q = pts[i + 1];
+    expect(p.x === q.x || p.y === q.y, `segment ${i} axis-aligned`).toBe(true);
+    for (const o of obstacles) {
+      // The first and last segments leave and enter their own cards.
+      const own = (i === 0 && o.id === ends[0]) || (i === pts.length - 2 && o.id === ends[1]);
+      if (!own) expect(crossesInside(p, q, o.rect), `segment ${i} crosses ${o.id}`).toBe(false);
+    }
+  }
+}
+
+const length = (pts: Pt[]) => pts.slice(1).reduce((t, p, i) => t + Math.abs(p.x - pts[i].x) + Math.abs(p.y - pts[i].y), 0);
+
+describe('routeArrows', () => {
+  it('draws one straight segment between facing cards with nothing between', () => {
+    const obs = [card('a', 0, 0), card('b', 0, 200)];
+    const r = routeArrows(obs, endsOf(obs), [{ id: 'e', from: 'a', to: 'b' }]).get('e')!;
+    expect(r).toEqual([{ x: 100, y: 60 }, { x: 100, y: 200 }]);
+  });
+
+  it('goes through the gap beside a card in the way instead of around everything', () => {
+    // Three columns; the arrow goes from the left column to the right one past a middle card.
+    const obs = [card('a', 0, 0), card('mid', 260, 0, 200, 300), card('b', 520, 240), card('far', 260, -400, 200, 300)];
+    const r = routeArrows(obs, endsOf(obs), [{ id: 'e', from: 'a', to: 'b' }]).get('e')!;
+    expectClean(r, obs, ['a', 'b']);
+    const manhattan = Math.abs(620 - 100) + Math.abs(270 - 30);
+    expect(length(r)).toBeLessThan(1.6 * manhattan);
+  });
+
+  it('keeps every segment off every card in a busy grid', () => {
+    const obs: Obstacle[] = [];
+    for (let c = 0; c < 4; c++) for (let row = 0; row < 4; row++) obs.push(card(`n${c}${row}`, c * 300, row * 140));
+    const arrows = [
+      { id: 'e1', from: 'n00', to: 'n33' }, { id: 'e2', from: 'n30', to: 'n03' }, { id: 'e3', from: 'n11', to: 'n22' },
+      { id: 'e4', from: 'n02', to: 'n31' }, { id: 'e5', from: 'n13', to: 'n20' },
+    ];
+    const routes = routeArrows(obs, endsOf(obs), arrows);
+    for (const a of arrows) expectClean(routes.get(a.id)!, obs, [a.from, a.to]);
+  });
+
+  it('draws two arrows between the same cards as separate parallel lines', () => {
+    const obs = [card('a', 0, 0), card('b', 400, 300)];
+    const routes = routeArrows(obs, endsOf(obs), [{ id: 'x', from: 'a', to: 'b' }, { id: 'y', from: 'a', to: 'b' }]);
+    const x = routes.get('x')!, y = routes.get('y')!;
+    expect(x[0]).not.toEqual(y[0]);
+    expect(x[x.length - 1]).not.toEqual(y[y.length - 1]);
+    // No point of one lies on the other.
+    const key = (p: Pt) => `${p.x},${p.y}`;
+    const xs = new Set(x.map(key));
+    expect(y.some((p) => xs.has(key(p)))).toBe(false);
+  });
+
+  it('spreads arrows sharing a gap across it', () => {
+    // Two columns of cards with a 120px gap; three arrows run down that gap from the top row to the bottom row.
+    const obs = [
+      card('a1', 0, 0), card('a2', 0, 100), card('a3', 0, 200), card('wall', 0, 300, 200, 300),
+      card('b1', 320, 0, 200, 300), card('t1', 0, 700), card('t2', 0, 800), card('t3', 0, 900),
+    ];
+    const arrows = [{ id: 'e1', from: 'a1', to: 't1' }, { id: 'e2', from: 'a2', to: 't2' }, { id: 'e3', from: 'a3', to: 't3' }];
+    const routes = routeArrows(obs, endsOf(obs), arrows);
+    const gapXs = arrows.map((a) => {
+      const r = routes.get(a.id)!;
+      expectClean(r, obs, [a.from, a.to]);
+      // The vertical run that passes the wall.
+      const run = r.slice(1).findIndex((p, i) => p.x === r[i].x && Math.min(p.y, r[i].y) <= 310 && Math.max(p.y, r[i].y) >= 590);
+      expect(run, `${a.id} passes the wall in one run`).toBeGreaterThanOrEqual(0);
+      return r[run].x;
+    }).sort((p, q) => p - q);
+    for (let i = 1; i < gapXs.length; i++) expect(gapXs[i] - gapXs[i - 1]).toBeGreaterThanOrEqual(MIN_SEP);
+  });
+
+  it('leaves out an arrow whose target is walled in', () => {
+    const obs = [
+      card('a', 0, 0), card('b', 400, 400, 100, 40),
+      card('n', 380, 360, 140, 20), card('s', 380, 460, 140, 20), card('w', 360, 360, 20, 120), card('e', 520, 360, 20, 120),
+    ];
+    // The walls sit closer than 2 × MARGIN to b, so no stub point is free.
+    expect(MARGIN).toBeGreaterThan(0);
+    expect(routeArrows(obs, endsOf(obs), [{ id: 'z', from: 'a', to: 'b' }]).has('z')).toBe(false);
+  });
+
+  it('skips arrows whose ends overlap', () => {
+    const obs = [card('outer', 0, 0, 400, 400), card('inner', 50, 50)];
+    expect(routeArrows(obs, endsOf(obs), [{ id: 'z', from: 'inner', to: 'outer' }]).size).toBe(0);
+  });
+
+  it('routes 150 cards and 150 arrows quickly', () => {
+    const obs: Obstacle[] = [];
+    for (let c = 0; c < 10; c++) for (let row = 0; row < 15; row++) obs.push(card(`n${c}_${row}`, c * 280, row * 120, 200, 60));
+    const arrows = Array.from({ length: 150 }, (_, i) => ({ id: `e${i}`, from: `n${i % 10}_${(i * 7) % 15}`, to: `n${(i * 3 + 1) % 10}_${(i * 11 + 3) % 15}` }));
+    const t0 = performance.now();
+    const routes = routeArrows(obs, endsOf(obs), arrows);
+    const ms = performance.now() - t0;
+    expect(routes.size).toBeGreaterThan(140);
+    expect(ms).toBeLessThan(1500);
+  });
+});
