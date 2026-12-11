@@ -10,10 +10,10 @@ import { compareStepNumbers, type CanvasEdge } from '../../model/canvas';
 /** Clearance kept between an arrow and any card or lane header. */
 export const MARGIN = 8;
 /** Preferred and smallest distance between arrows running side by side in one gap. */
-export const SEP = 24;
+export const SEP = 32;
 export const MIN_SEP = 10;
 /** Preferred distance between arrow ends on one side of a card. */
-export const PORT_GAP = 22;
+export const PORT_GAP = 28;
 const BEND = 40;
 const CROSS = 60;
 const SHARE = 0.3;
@@ -229,7 +229,8 @@ export function routeArrows(obstacles: readonly Obstacle[], ends: ReadonlyMap<st
   spreadPorts(routed, ends);
   nudge(routed, inflated, true);
   nudge(routed, inflated, false);
-  return new Map([...routed].map(([id, r]) => [id, r.pts]));
+  // Nudging can make a run zero-length or two runs collinear: tidy before drawing.
+  return new Map([...routed].map(([id, r]) => [id, simplify(r.pts)]));
 }
 
 /** Drops repeated points and points in the middle of a straight run. */
@@ -302,14 +303,13 @@ function spreadPorts(routed: Map<string, Routed>, ends: ReadonlyMap<string, Rect
 interface Seg { id: string; i: number; c: number; lo: number; hi: number; L: number; R: number; key: number }
 
 /**
- * Inner runs of one axis that share a gap (overlapping extent, each inside the other's free channel) are spread
- * across it: a lone run is centred, a bundle is spaced SEP apart (less when the gap is narrow) around the centre,
- * ordered by where their neighbouring runs lead so they do not cross on entering and leaving.
+ * Inner runs of one axis (all but the first and last run of each route) grouped into bundles: runs that share a gap
+ * (overlapping extent, each inside the other's free channel). A bundle's channel is the free space both sides of it,
+ * between the nearest obstacles (inflated) facing it; ±Infinity where nothing bounds it.
  */
-function nudge(routed: Map<string, Routed>, inflated: readonly Rect[], vertical: boolean) {
+function bundles(routes: ReadonlyMap<string, readonly Pt[]>, inflated: readonly Rect[], vertical: boolean): { segs: Seg[]; L: number; R: number }[] {
   const segs: Seg[] = [];
-  for (const [id, r] of routed) {
-    const pts = r.pts;
+  for (const [id, pts] of routes) {
     for (let i = 1; i + 2 < pts.length; i++) {
       const p = pts[i], n = pts[i + 1];
       if ((p.x === n.x) !== vertical) continue;
@@ -336,8 +336,16 @@ function nudge(routed: Map<string, Routed>, inflated: readonly Rect[], vertical:
   }
   const groups = new Map<number, Seg[]>();
   segs.forEach((s, i) => { const k = find(i); const g = groups.get(k); if (g === undefined) groups.set(k, [s]); else g.push(s); });
-  for (const group of groups.values()) {
-    const L = Math.max(...group.map((s) => s.L)), R = Math.min(...group.map((s) => s.R));
+  return [...groups.values()].map((g) => ({ segs: g, L: Math.max(...g.map((s) => s.L)), R: Math.min(...g.map((s) => s.R)) }));
+}
+
+/**
+ * Each bundle is spread across its gap: a lone run is centred, a bundle is spaced SEP apart (less when the gap is
+ * narrow) around the centre, ordered by where their neighbouring runs lead so they do not cross on entering and leaving.
+ */
+function nudge(routed: Map<string, Routed>, inflated: readonly Rect[], vertical: boolean) {
+  const routes = new Map([...routed].map(([id, r]) => [id, r.pts]));
+  for (const { segs: group, L, R } of bundles(routes, inflated, vertical)) {
     group.sort((a, b) => a.key - b.key || (a.id < b.id ? -1 : a.id > b.id ? 1 : a.i - b.i));
     const n = group.length;
     let pos: number[];
@@ -358,6 +366,63 @@ function nudge(routed: Map<string, Routed>, inflated: readonly Rect[], vertical:
       if (vertical) { pts[s.i] = { ...pts[s.i], x: v }; pts[s.i + 1] = { ...pts[s.i + 1], x: v }; } else { pts[s.i] = { ...pts[s.i], y: v }; pts[s.i + 1] = { ...pts[s.i + 1], y: v }; }
     });
   }
+}
+
+/**
+ * Space to insert so every bundle gets SEP between its runs: per axis, where (the middle of a crowded gap) and how
+ * much. Insertions at the same place keep the largest.
+ */
+export function crowdedGaps(routes: ReadonlyMap<string, readonly Pt[]>, obstacles: readonly Obstacle[]): { x: Map<number, number>; y: Map<number, number> } {
+  const inflated = obstacles.map((o) => inflate(o.rect, MARGIN));
+  const out = { x: new Map<number, number>(), y: new Map<number, number>() };
+  for (const vertical of [true, false]) {
+    const into = vertical ? out.x : out.y;
+    for (const { segs, L, R } of bundles(routes, inflated, vertical)) {
+      if (!Number.isFinite(L) || !Number.isFinite(R)) continue;
+      const deficit = (segs.length + 1) * SEP - (R - L);
+      if (deficit <= 0.5) continue;
+      const at = Math.round((L + R) / 2);
+      into.set(at, Math.max(into.get(at) ?? 0, Math.ceil(deficit)));
+    }
+  }
+  return out;
+}
+
+/**
+ * Laid-out boxes (relative to their parents, as `flowLayout` returns them) with space inserted at crowded gaps:
+ * everything past an insertion moves, boxes spanning it grow, cards keep their size.
+ */
+export function widenChannels(
+  boxes: Readonly<Record<string, { x: number; y: number; width?: number; height?: number }>>,
+  nodes: readonly { id: string; parentId?: string }[],
+  rects: ReadonlyMap<string, Rect>,
+  gaps: { x: ReadonlyMap<number, number>; y: ReadonlyMap<number, number> },
+): Record<string, { x: number; y: number; width?: number; height?: number }> {
+  if (gaps.x.size === 0 && gaps.y.size === 0) return { ...boxes };
+  const shift = (ins: ReadonlyMap<number, number>) => (v: number) => { let t = 0; for (const [at, amt] of ins) if (at < v) t += amt; return t; };
+  const sx = shift(gaps.x), sy = shift(gaps.y);
+  const parents = new Set(nodes.flatMap((n) => (n.parentId !== undefined ? [n.parentId] : [])));
+  const moved = new Map<string, Rect>();
+  for (const [id, r] of rects) {
+    if (parents.has(id)) {
+      const x = r.x + sx(r.x), y = r.y + sy(r.y);
+      moved.set(id, { x, y, width: r.x + r.width + sx(r.x + r.width) - x, height: r.y + r.height + sy(r.y + r.height) - y });
+    } else {
+      moved.set(id, { ...r, x: r.x + sx(r.x), y: r.y + sy(r.y) });
+    }
+  }
+  const parentOf = new Map(nodes.map((n) => [n.id, n.parentId]));
+  const out: Record<string, { x: number; y: number; width?: number; height?: number }> = {};
+  for (const [id, b] of Object.entries(boxes)) {
+    const m = moved.get(id);
+    if (m === undefined) { out[id] = { ...b }; continue; }
+    const pid = parentOf.get(id);
+    // Relative to the moved parent; a node without a laid-out parent is placed absolutely.
+    const pm = pid !== undefined ? moved.get(pid) : undefined;
+    const base = pm ?? { x: 0, y: 0 };
+    out[id] = { ...b, x: m.x - base.x, y: m.y - base.y, ...(parents.has(id) ? { width: m.width, height: m.height } : {}) };
+  }
+  return out;
 }
 
 /** Height of an open box's header (name and one line of purpose) that arrows and labels keep clear of. */

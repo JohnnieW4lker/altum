@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANE_HEADER, MARGIN, MIN_SEP, routeArrows, routeSteps, stepObstacles, type Obstacle } from '../src/screens/graph/gutter';
+import { LANE_HEADER, MARGIN, MIN_SEP, SEP, crowdedGaps, routeArrows, routeSteps, stepObstacles, widenChannels, type Obstacle } from '../src/screens/graph/gutter';
 import type { Rect } from '../src/screens/graph/floating';
 import type { Pt } from '../src/screens/graph/routing';
 
@@ -137,5 +137,80 @@ describe('stepObstacles and routeSteps', () => {
     // Never above the lane headers (the old router went over the top of everything).
     expect(Math.min(...r.map((p) => p.y))).toBeGreaterThan(LANE_HEADER);
     expect(Math.max(...r.map((p) => p.y))).toBeLessThan(600);
+  });
+});
+
+describe('crowdedGaps and widenChannels', () => {
+  // Two lanes side by side with a 40px gap; four arrows run down that gap past a tall card.
+  const lanes = { l1: { x: 0, y: 0, width: 240, height: 900 }, l2: { x: 280, y: 0, width: 240, height: 900 } };
+  const kids = {
+    a1: { x: 20, y: 60, width: 200, height: 40 }, a2: { x: 20, y: 110, width: 200, height: 40 },
+    a3: { x: 20, y: 160, width: 200, height: 40 }, a4: { x: 20, y: 210, width: 200, height: 40 },
+    wall: { x: 20, y: 270, width: 200, height: 300 },
+    t1: { x: 20, y: 640, width: 200, height: 40 }, t2: { x: 20, y: 690, width: 200, height: 40 },
+    t3: { x: 20, y: 740, width: 200, height: 40 }, t4: { x: 20, y: 790, width: 200, height: 40 },
+    other: { x: 20, y: 270, width: 200, height: 300 },
+  };
+  const nodes: { id: string; parentId?: string }[] = [{ id: 'l1' }, { id: 'l2' }, ...Object.keys(kids).map((id) => ({ id, parentId: id === 'other' ? 'l2' : 'l1' }))];
+  const boxes: Record<string, { x: number; y: number; width: number; height: number }> = { ...lanes, ...kids };
+  const absRects = () => {
+    const m = new Map<string, Rect>();
+    for (const n of nodes) {
+      const b = boxes[n.id], p = n.parentId !== undefined ? boxes[n.parentId] : { x: 0, y: 0 };
+      m.set(n.id, { x: p.x + b.x, y: p.y + b.y, width: b.width, height: b.height });
+    }
+    return m;
+  };
+  const arrows = [1, 2, 3, 4].map((i) => ({ id: `e${i}`, from: `a${i}`, to: `t${i}` }));
+
+  it('widens a gap too narrow for the arrows in it, moving what lies past it and growing what spans it', () => {
+    const rects = absRects();
+    const obs = stepObstacles(nodes, rects);
+    const routes = routeArrows(obs, rects, arrows);
+    const gaps = crowdedGaps(routes, obs);
+    expect(gaps.x.size).toBeGreaterThan(0);
+    const out = widenChannels(boxes, nodes, rects, gaps);
+    const added = [...gaps.x.values()].reduce((t, v) => t + v, 0);
+    // Cards keep their size.
+    expect(out.wall.width).toBe(200);
+    // Lane 2 (past the gap) moved right by everything inserted before it; its child stays put inside it.
+    expect(out.l2.x).toBeGreaterThan(lanes.l2.x);
+    expect(out.other).toEqual(kids.other);
+    // Routing again on the widened layout: the arrows past the wall are at least SEP − 1 apart.
+    const after = new Map<string, Rect>();
+    for (const n of nodes) {
+      const b = out[n.id], p = n.parentId !== undefined ? out[n.parentId] : { x: 0, y: 0 };
+      after.set(n.id, { x: p.x + b.x, y: p.y + b.y, width: b.width!, height: b.height! });
+    }
+    expect(added).toBeGreaterThan(0);
+    const again = routeArrows(stepObstacles(nodes, after), after, arrows);
+    const runs = arrows.map((a) => {
+      const r = again.get(a.id)!;
+      const i = r.slice(1).findIndex((p, k) => p.x === r[k].x && Math.min(p.y, r[k].y) <= 300 && Math.max(p.y, r[k].y) >= 560);
+      return r[i].x;
+    }).sort((p, q) => p - q);
+    for (let i = 1; i < runs.length; i++) expect(runs[i] - runs[i - 1]).toBeGreaterThanOrEqual(SEP - 1);
+  });
+
+  it('changes nothing when every gap has room', () => {
+    const rects = new Map<string, Rect>([['a', { x: 0, y: 0, width: 200, height: 60 }], ['b', { x: 0, y: 300, width: 200, height: 60 }]]);
+    const obs = stepObstacles([{ id: 'a' }, { id: 'b' }], rects);
+    const gaps = crowdedGaps(routeArrows(obs, rects, [{ id: 'e', from: 'a', to: 'b' }]), obs);
+    expect(gaps.x.size + gaps.y.size).toBe(0);
+  });
+});
+
+describe('route hygiene', () => {
+  it('never returns repeated points or two collinear runs in a row', () => {
+    const obs: Obstacle[] = [];
+    for (let c = 0; c < 5; c++) for (let row = 0; row < 6; row++) obs.push(card(`n${c}_${row}`, c * 260, row * 110, 200, 60));
+    const arrows = Array.from({ length: 40 }, (_, i) => ({ id: `e${i}`, from: `n${i % 5}_${(i * 7) % 6}`, to: `n${(i * 3 + 1) % 5}_${(i * 5 + 2) % 6}` }));
+    for (const pts of routeArrows(obs, endsOf(obs), arrows).values()) {
+      for (let i = 0; i + 1 < pts.length; i++) expect(pts[i].x === pts[i + 1].x && pts[i].y === pts[i + 1].y).toBe(false);
+      for (let i = 0; i + 2 < pts.length; i++) {
+        const [a, b, c] = [pts[i], pts[i + 1], pts[i + 2]];
+        expect((a.x === b.x && b.x === c.x) || (a.y === b.y && b.y === c.y)).toBe(false);
+      }
+    }
   });
 });

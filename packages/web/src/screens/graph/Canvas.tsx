@@ -22,7 +22,7 @@ import { EdgeLabelClick, FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, assignPorts, blocksStraight, layoutGeometry, obstacleIndex, type Ports } from './routing';
 import { edgeShape, placeLabels, polylineShape } from './edgeShape';
-import { LANE_HEADER, routeSteps } from './gutter';
+import { LANE_HEADER, crowdedGaps, routeSteps, stepObstacles, widenChannels } from './gutter';
 import type { Pt } from './routing';
 import type { Rect } from './floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
@@ -137,6 +137,13 @@ function labelPlacement(
     return [{ id: e.id, shape, width: Math.min(LABEL_MAX, measureText(text, LABEL_FONT) + LABEL_PAD.x), height: LABEL_PAD.height }];
   });
   return placeLabels(items, cards);
+}
+
+/** The flow layout with crowded gaps widened: route the steps once, insert room where bundles need it. */
+function roomForArrows(boxes: Record<string, Box>, nodes: CanvasNode[], edges: CanvasEdge[]): Record<string, Box> {
+  const { rects } = layoutGeometry(nodes, boxes, sizeOf);
+  const routes = routeSteps(edges, nodes, rects);
+  return widenChannels(boxes, nodes, rects, crowdedGaps(routes, stepObstacles(nodes, rects))) as Record<string, Box>;
 }
 
 function depthOf(n: CanvasNode, byId: Map<string, CanvasNode>): number {
@@ -286,7 +293,7 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   modeRef.current = model.mode;
   const layOut = useCallback(
     (nodes: CanvasNode[], edges: CanvasEdge[]): Promise<Record<string, Box>> =>
-      (modeRef.current === 'flows' ? Promise.resolve().then(() => flowLayout(nodes, edges, sizeOf, gap)) : autoLayout(nodes, edges, sizeOf, gap)),
+      (modeRef.current === 'flows' ? Promise.resolve().then(() => roomForArrows(flowLayout(nodes, edges, sizeOf, gap), nodes, edges)) : autoLayout(nodes, edges, sizeOf, gap)),
     [gap],
   );
   useEffect(() => {
