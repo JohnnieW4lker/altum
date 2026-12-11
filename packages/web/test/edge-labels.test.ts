@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { edgeShape, labelCandidates, placeLabels } from '../src/screens/graph/edgeShape';
+import { edgeShape, labelCandidates, placeLabels, polylineShape } from '../src/screens/graph/edgeShape';
 
 // A straight horizontal stretch from (0,0) to (400,0): t maps to x = 400t.
 const line = (preferred: number) => ({ at: (t: number) => ({ x: 400 * t, y: 0 }), preferred });
@@ -49,5 +49,18 @@ describe('edgeShape', () => {
     expect(s.at(0)).toEqual({ x: 50, y: 50 });
     expect(s.at(1)).toEqual({ x: 50, y: 300 });
     expect(s.preferred).toBe(0.5);
+  });
+});
+
+describe('polylineShape', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 300 }, { x: 150, y: 300 }];
+  it('walks the whole line from end to end', () => {
+    const s = polylineShape(pts);
+    expect(s.at(0)).toEqual({ x: 0, y: 0 });
+    expect(s.at(1)).toEqual({ x: 150, y: 300 });
+    expect(s.at(100 / 450)).toEqual({ x: 100, y: 0 });
+  });
+  it('prefers the middle of the longest run for the label', () => {
+    expect(polylineShape(pts).at(polylineShape(pts).preferred)).toEqual({ x: 100, y: 150 });
   });
 });

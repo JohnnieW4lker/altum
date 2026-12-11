@@ -1,5 +1,6 @@
 import { facingSides, type Rect, type Side } from './floating';
 import type { Pt } from './routing';
+import { compareStepNumbers, type CanvasEdge } from '../../model/canvas';
 
 /**
  * Gutter router: every flow arrow is routed together on a sparse orthogonal grid built from the gaps between cards,
@@ -358,3 +359,32 @@ function nudge(routed: Map<string, Routed>, inflated: readonly Rect[], vertical:
     });
   }
 }
+
+/** Height of an open box's header (name and one line of purpose) that arrows and labels keep clear of. */
+export const LANE_HEADER = 46;
+
+/**
+ * What blocks a flow arrow: every card (a drawn node with no drawn children: a class, or a closed box) whole, and of
+ * every open box only its header strip. The inside of an open box is free space, so arrows cross lane borders.
+ */
+export function stepObstacles(nodes: readonly { id: string; parentId?: string }[], rects: ReadonlyMap<string, Rect>): Obstacle[] {
+  const parents = new Set(nodes.flatMap((n) => (n.parentId !== undefined && rects.has(n.id) ? [n.parentId] : [])));
+  return nodes.flatMap((n) => {
+    const r = rects.get(n.id);
+    if (r === undefined) return [];
+    return [{ id: n.id, rect: parents.has(n.id) ? { ...r, height: Math.min(r.height, LANE_HEADER) } : r }];
+  });
+}
+
+/** Step arrows routed together through the gaps between cards, in step order (see `routeArrows`). */
+export function routeSteps(drawn: readonly CanvasEdge[], nodes: readonly { id: string; parentId?: string }[], rects: ReadonlyMap<string, Rect>): Map<string, Pt[]> {
+  const first = (e: CanvasEdge) => [...(e.stepNumbers ?? [])].sort(compareStepNumbers)[0] ?? '';
+  const steps = drawn.filter((e) => e.variant === 'step').sort((a, b) => {
+    const ka = first(a), kb = first(b);
+    if ((ka === '') !== (kb === '')) return ka === '' ? 1 : -1;
+    return (ka === '' ? 0 : compareStepNumbers(ka, kb)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+  if (steps.length === 0) return new Map();
+  return routeArrows(stepObstacles(nodes, rects), rects, steps);
+}
+

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MARGIN, MIN_SEP, routeArrows, type Obstacle } from '../src/screens/graph/gutter';
+import { LANE_HEADER, MARGIN, MIN_SEP, routeArrows, routeSteps, stepObstacles, type Obstacle } from '../src/screens/graph/gutter';
 import type { Rect } from '../src/screens/graph/floating';
 import type { Pt } from '../src/screens/graph/routing';
 
@@ -114,5 +114,28 @@ describe('routeArrows', () => {
     const ms = performance.now() - t0;
     expect(routes.size).toBeGreaterThan(140);
     expect(ms).toBeLessThan(1500);
+  });
+});
+
+describe('stepObstacles and routeSteps', () => {
+  it('blocks cards whole and open boxes only by their header strip', () => {
+    const rects = new Map<string, Rect>([['lane', { x: 0, y: 0, width: 300, height: 500 }], ['c', { x: 20, y: 60, width: 200, height: 60 }]]);
+    const obs = stepObstacles([{ id: 'lane' }, { id: 'c', parentId: 'lane' }], rects);
+    expect(obs).toEqual([{ id: 'lane', rect: { x: 0, y: 0, width: 300, height: LANE_HEADER } }, { id: 'c', rect: rects.get('c') }]);
+  });
+
+  it('crosses a lane between two others instead of going around it', () => {
+    const lanes = ['l1', 'l2', 'l3'].map((id, i) => ({ id, rect: { x: i * 320, y: 0, width: 260, height: 600 } }));
+    const rects = new Map<string, Rect>([
+      ...lanes.map((l) => [l.id, l.rect] as [string, Rect]),
+      ['a', { x: 20, y: 80, width: 200, height: 60 }], ['m', { x: 340, y: 80, width: 200, height: 60 }], ['b', { x: 660, y: 300, width: 200, height: 60 }],
+    ]);
+    const nodes = [{ id: 'l1' }, { id: 'l2' }, { id: 'l3' }, { id: 'a', parentId: 'l1' }, { id: 'm', parentId: 'l2' }, { id: 'b', parentId: 'l3' }];
+    const step = (id: string, from: string, to: string, n: string) => ({ id, from, to, kinds: ['flow'], count: 1, variant: 'step' as const, stepNumbers: [n] });
+    const routes = routeSteps([step('s1', 'a', 'b', '1')] as never, nodes, rects);
+    const r = routes.get('s1')!;
+    // Never above the lane headers (the old router went over the top of everything).
+    expect(Math.min(...r.map((p) => p.y))).toBeGreaterThan(LANE_HEADER);
+    expect(Math.max(...r.map((p) => p.y))).toBeLessThan(600);
   });
 });

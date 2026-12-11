@@ -21,7 +21,9 @@ import { reparentTarget } from './edit';
 import { EdgeLabelClick, FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, assignPorts, blocksStraight, layoutGeometry, obstacleIndex, type Ports } from './routing';
-import { edgeShape, placeLabels } from './edgeShape';
+import { edgeShape, placeLabels, polylineShape } from './edgeShape';
+import { LANE_HEADER, routeSteps } from './gutter';
+import type { Pt } from './routing';
 import type { Rect } from './floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
 
@@ -104,8 +106,6 @@ const LABEL_FONT = '600 11px';
 const LABEL_PAD = { x: 16, height: 20 };
 /** Long step labels are cut with "…" on the canvas (`.edge-label` max-width); the full text is in the tooltip. */
 const LABEL_MAX = 260;
-/** Height of an open box's header (name and one line of purpose) that labels keep clear of. */
-const LANE_HEADER = 46;
 
 /**
  * Where each labelled arrow's label sits along it (t): placed in drawing order so that no label covers a card (an
@@ -115,6 +115,7 @@ function labelPlacement(
   drawn: readonly CanvasEdge[], rects: ReadonlyMap<string, Rect>, parentOf: ReadonlyMap<string, string | undefined>,
   nodes: readonly CanvasNode[], collapsed: ReadonlySet<string>, lanes: ReadonlyMap<string, number>,
   ports: ReadonlyMap<string, Ports>, offsets: ReadonlyMap<string, number>, slots: ReadonlyMap<string, number>,
+  routes: ReadonlyMap<string, Pt[]>,
 ): Map<string, number> {
   // Cards and closed boxes whole; an open box (lane) only its header strip, where its name and purpose are written.
   const cards = nodes.flatMap((n) => {
@@ -127,9 +128,12 @@ function labelPlacement(
     const text = edgeLabel(e);
     const a = rects.get(e.from), b = rects.get(e.to);
     if (text === '' || a === undefined || b === undefined) return [];
-    const blocks = blocksStraight(a, b);
-    const hits = hitsOf(e.from, e.to).flatMap((id) => { const r = rects.get(id); return r !== undefined && blocks(r) ? [r] : []; });
-    const shape = edgeShape(a, b, hits, lanes.get(e.id) ?? 0, ports.get(e.id) ?? null, offsets.get(e.id) ?? 0, slots.get(e.id) ?? 0);
+    const route = routes.get(e.id);
+    const shape = route !== undefined ? polylineShape(route) : (() => {
+      const blocks = blocksStraight(a, b);
+      const hits = hitsOf(e.from, e.to).flatMap((id) => { const r = rects.get(id); return r !== undefined && blocks(r) ? [r] : []; });
+      return edgeShape(a, b, hits, lanes.get(e.id) ?? 0, ports.get(e.id) ?? null, offsets.get(e.id) ?? 0, slots.get(e.id) ?? 0);
+    })();
     return [{ id: e.id, shape, width: Math.min(LABEL_MAX, measureText(text, LABEL_FONT) + LABEL_PAD.x), height: LABEL_PAD.height }];
   });
   return placeLabels(items, cards);
@@ -580,12 +584,19 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     const { rects, parentOf } = layoutGeometry(vis.nodes, merged, sizeOf);
     const lanes = assignLanes(drawn, rects, parentOf);
     const ports = assignPorts(drawn, rects, parentOf);
-    const labelT = labelPlacement(drawn, rects, parentOf, vis.nodes, collapsed, lanes, ports, offsets, slots);
+    const routes = routeSteps(drawn, vis.nodes, rects);
+    const labelT = labelPlacement(drawn, rects, parentOf, vis.nodes, collapsed, lanes, ports, offsets, slots, routes);
     return vis.edges.map((e) => {
     const extra = [edgeMarkClasses(e, diffMarks, highlightedIds), edgeFocusClass(e, outside)].filter(Boolean).join(' ');
     const fe = toFlowEdge(e, extra, offsets.get(e.id) ?? 0, lanes.get(e.id), slots.get(e.id) ?? 0, ports.get(e.id));
     const t = labelT.get(e.id);
-    return t !== undefined ? { ...fe, data: { ...fe.data, labelT: t } } : fe;
+    const route = routes.get(e.id);
+    const data = {
+      ...fe.data,
+      ...(t !== undefined ? { labelT: t } : {}),
+      ...(route !== undefined ? { route, routeEnds: [rects.get(e.from)!, rects.get(e.to)!] } : {}),
+    };
+    return t !== undefined || route !== undefined ? { ...fe, data } : fe;
     });
   })()), [merged, vis.edges, vis.nodes, collapsed, diffMarks, highlightedIds, outside]);
 

@@ -91,3 +91,25 @@ export function placeLabels(
   }
   return out;
 }
+
+/** The shape of a routed arrow (an orthogonal polyline): rounded corners, `at` walks the whole line, the label prefers the middle of its longest run. */
+export function polylineShape(pts: readonly Point[]): EdgeShape {
+  const lens = pts.slice(1).map((p, i) => Math.abs(p.x - pts[i].x) + Math.abs(p.y - pts[i].y));
+  const total = lens.reduce((t, l) => t + l, 0);
+  const at = (t: number): Point => {
+    if (total === 0) return { ...pts[0] };
+    let d = Math.min(Math.max(t, 0), 1) * total;
+    for (let i = 0; i < lens.length; i++) {
+      if (d <= lens[i] || i === lens.length - 1) {
+        const k = lens[i] === 0 ? 0 : Math.min(d / lens[i], 1);
+        return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * k, y: pts[i].y + (pts[i + 1].y - pts[i].y) * k };
+      }
+      d -= lens[i];
+    }
+    return { ...pts[pts.length - 1] };
+  };
+  let longest = 0;
+  lens.forEach((l, i) => { if (l > lens[longest]) longest = i; });
+  const before = lens.slice(0, longest).reduce((t, l) => t + l, 0);
+  return { path: roundedPath(pts), at, preferred: total === 0 ? 0.5 : (before + lens[longest] / 2) / total };
+}

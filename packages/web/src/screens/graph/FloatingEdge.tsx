@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext } from 'react';
 import { BaseEdge, EdgeLabelRenderer, useEqualSelector, useNodesStore, type EdgeProps, type InternalNode, type NodesStore } from '@xyflow/react';
 import type { Rect } from './floating';
-import { edgeShape } from './edgeShape';
-import { blocksStraight, obstacleIndex, type Ports } from './routing';
+import { edgeShape, polylineShape } from './edgeShape';
+import { blocksStraight, obstacleIndex, type Ports, type Pt } from './routing';
 
 /**
  * Obstacle ids per (from, to) over the drawn node structure (`obstacleIndex`), provided once by the canvas so each
@@ -55,7 +55,13 @@ export function FloatingEdge({ id, source, target, markerEnd, style, label, data
   const slot = typeof data?.slot === 'number' ? data.slot : 0;
   const offset = typeof data?.offset === 'number' ? data.offset : 0;
   const ports = (data?.ports ?? null) as Ports | null;
-  const shape = edgeShape(geo.a, geo.b, geo.hits, lane, ports, offset, slot);
+  // The canvas routes every step together (gutter router); while an end is dragged away from where it was routed,
+  // the arrow falls back to its own shape until the layout settles and the canvas routes again.
+  const route = Array.isArray(data?.route) ? (data.route as Pt[]) : null;
+  const routeEnds = (data?.routeEnds ?? null) as [Rect, Rect] | null;
+  const near = (p: Rect, q: Rect) => Math.abs(p.x - q.x) < 0.5 && Math.abs(p.y - q.y) < 0.5 && Math.abs(p.width - q.width) < 0.5 && Math.abs(p.height - q.height) < 0.5;
+  const shape = route !== null && routeEnds !== null && near(geo.a, routeEnds[0]) && near(geo.b, routeEnds[1])
+    ? polylineShape(route) : edgeShape(geo.a, geo.b, geo.hits, lane, ports, offset, slot);
   // The canvas picks where the label sits along the arrow (off cards and other labels); it follows the arrow when
   // a box is dragged.
   const t = typeof data?.labelT === 'number' ? data.labelT : shape.preferred;
