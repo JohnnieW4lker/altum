@@ -241,6 +241,10 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .node-card.block { border-style: dashed; }
 .node-card.dimmed { opacity: 0.45; }
 .react-flow__node.dimmed-out { opacity: 0.25; }
+/* Architecture boxes in a branch graph are background containers: clicks go through to the arrows behind them;
+   only their open/close and focus buttons react. */
+.react-flow__node.arch-background { pointer-events: none !important; cursor: default; }
+.react-flow__node.arch-background :is(.node-card-collapse, .node-card-expand) { pointer-events: auto; }
 .react-flow__edge.dimmed-out { opacity: 0.25; }
 .edge-label.dimmed-out { opacity: 0.25; }
 /* Unseen-change ring and diff 'changed' use cyan so they never read as a status colour (in-progress is amber). */

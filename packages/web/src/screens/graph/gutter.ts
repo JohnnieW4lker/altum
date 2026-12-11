@@ -428,16 +428,22 @@ export function widenChannels(
 /** Height of an open box's header (name and one line of purpose) that arrows and labels keep clear of. */
 export const LANE_HEADER = 46;
 
+/** Architecture elements drawn in a branch graph (layers, modules) carry this id prefix. */
+export const ARCH_PREFIX = 'arch:';
+
 /**
  * What blocks a flow arrow: every card (a drawn node with no drawn children: a class, or a closed box) whole, and of
- * every open box only its header strip. The inside of an open box is free space, so arrows cross lane borders.
+ * every open box only its header strip. Open architecture boxes are background containers and block nothing; the
+ * inside of any open box is free space, so arrows cross lane borders.
  */
 export function stepObstacles(nodes: readonly { id: string; parentId?: string }[], rects: ReadonlyMap<string, Rect>): Obstacle[] {
   const parents = new Set(nodes.flatMap((n) => (n.parentId !== undefined && rects.has(n.id) ? [n.parentId] : [])));
   return nodes.flatMap((n) => {
     const r = rects.get(n.id);
     if (r === undefined) return [];
-    return [{ id: n.id, rect: parents.has(n.id) ? { ...r, height: Math.min(r.height, LANE_HEADER) } : r }];
+    if (!parents.has(n.id)) return [{ id: n.id, rect: r }];
+    if (n.id.startsWith(ARCH_PREFIX)) return [];
+    return [{ id: n.id, rect: { ...r, height: Math.min(r.height, LANE_HEADER) } }];
   });
 }
 

@@ -118,6 +118,15 @@ describe('routeArrows', () => {
 });
 
 describe('stepObstacles and routeSteps', () => {
+  it('lets open architecture boxes block nothing, closed ones whole', () => {
+    const rects = new Map<string, Rect>([
+      ['arch:l', { x: 0, y: 0, width: 300, height: 500 }], ['c', { x: 20, y: 60, width: 200, height: 60 }],
+      ['arch:closed', { x: 400, y: 0, width: 200, height: 60 }],
+    ]);
+    const obs = stepObstacles([{ id: 'arch:l' }, { id: 'c', parentId: 'arch:l' }, { id: 'arch:closed' }], rects);
+    expect(obs.map((o) => o.id)).toEqual(['c', 'arch:closed']);
+  });
+
   it('blocks cards whole and open boxes only by their header strip', () => {
     const rects = new Map<string, Rect>([['lane', { x: 0, y: 0, width: 300, height: 500 }], ['c', { x: 20, y: 60, width: 200, height: 60 }]]);
     const obs = stepObstacles([{ id: 'lane' }, { id: 'c', parentId: 'lane' }], rects);

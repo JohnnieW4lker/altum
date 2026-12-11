@@ -22,7 +22,7 @@ import { EdgeLabelClick, FloatingEdge, FloatingGeometry } from './FloatingEdge';
 import { pairIndexes, pairOffsets } from './floating';
 import { assignLanes, assignPorts, blocksStraight, layoutGeometry, obstacleIndex, type Ports } from './routing';
 import { edgeShape, placeLabels, polylineShape } from './edgeShape';
-import { LANE_HEADER, crowdedGaps, routeSteps, stepObstacles, widenChannels } from './gutter';
+import { ARCH_PREFIX, LANE_HEADER, crowdedGaps, routeSteps, stepObstacles, widenChannels } from './gutter';
 import type { Pt } from './routing';
 import type { Rect } from './floating';
 import { collapseModel, edgeFocusClass, edgeLabel, edgeMarkClasses, edgeSelectedClass, helperFocusClass, selectableEdgeId, stepFocusClass, toFlowEdge } from './flow';
@@ -489,13 +489,17 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
         const isCollapsed = collapsed.has(n.id);
         const canCollapse = !isMap && n.id !== UNPLACED_ID && hasKids.has(n.id);
         const drillable = !isMap && n.id !== UNPLACED_ID && ((n.data.nodeKind !== null && DRILLABLE.has(n.data.nodeKind)) || hasKids.has(n.id));
+        // In a branch graph the architecture (layers, modules) is background: a container that cannot be selected or
+        // moved and lets clicks through to the arrows drawn behind it (its open/close toggle still works).
+        const background = !isMap && n.id.startsWith(ARCH_PREFIX);
         return {
           id: n.id, type: 'card',
           position: { x: b.x, y: b.y },
           ...(n.parentId !== undefined && byId.has(n.parentId) ? { parentId: n.parentId } : {}),
           width: b.width ?? size.width, height: b.height ?? size.height,
-          draggable: edit !== undefined && n.id !== UNPLACED_ID,
-          ...(outside.has(n.id) ? { className: 'dimmed-out' } : {}),
+          draggable: edit !== undefined && n.id !== UNPLACED_ID && !background,
+          ...(background ? { selectable: false, connectable: false } : {}),
+          ...(outside.has(n.id) || background ? { className: [outside.has(n.id) ? 'dimmed-out' : '', background ? 'arch-background' : ''].filter(Boolean).join(' ') } : {}),
           data: {
             ...n.data, frame, collapsed: isCollapsed, ...(outerBoxes.has(n.id) && !isCollapsed ? { outerBox: true } : {}),
             ...(isCollapsed ? { hiddenCount: vis.hidden.get(n.id) ?? 0, summary: vis.summary.get(n.id) ?? { classes: 0, changed: 0, steps: [] } } : {}),

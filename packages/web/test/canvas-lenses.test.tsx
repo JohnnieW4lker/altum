@@ -95,3 +95,26 @@ describe('semantic zoom', () => {
     expect(label?.getAttribute('data-name')).toBe('App');
   });
 });
+
+describe('architecture boxes in a branch graph', () => {
+  it('are background: not selectable, not draggable, click-through; cards stay selectable', async () => {
+    render(<Canvas {...props} graph={graph()} readOnly />);
+    await screen.findByText('Service');
+    const arch = nodeEl('arch:app');
+    expect(arch.classList.contains('arch-background')).toBe(true);
+    expect(arch.classList.contains('selectable')).toBe(false);
+    expect(arch.classList.contains('draggable')).toBe(false);
+    expect(has('Service', 'arch-background')).toBe(false);
+    expect(has('Service', 'selectable')).toBe(true);
+  });
+});
+
+describe('architecture boxes while editing', () => {
+  it('cannot be dragged, while cards can', async () => {
+    const edit = { selected: null, onSelect: () => {}, onReparent: async () => true, onConnect: () => {}, onAddChild: () => {}, onAddAt: () => {} };
+    render(<Canvas {...props} graph={graph()} edit={edit} />);
+    await screen.findByText('Service');
+    expect(nodeEl('arch:app').classList.contains('draggable')).toBe(false);
+    expect(has('Service', 'draggable')).toBe(true);
+  });
+});
