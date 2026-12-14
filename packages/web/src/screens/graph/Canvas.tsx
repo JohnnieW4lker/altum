@@ -50,6 +50,12 @@ const STEP_FOCUS = '#4ade80';
 /** Cards are sized from their own text (whole name, two lines of description); boxes from their children. */
 export const sizeOf = (n: CanvasNode) => (n.kind === 'node' ? cardSize(n) : FRAME);
 
+/** A case in the picker: its number and the condition of its last fork (the full path is the option's tooltip). */
+export const caseLabel = (name: string, i: number): string => {
+  const last = name.split(' › ').at(-1) ?? name;
+  return `${i + 1}. ${last.length > 60 ? `${last.slice(0, 59).trimEnd()}…` : last}`;
+};
+
 const withClass = (base: string | undefined, extra: string): { className?: string } => {
   const c = [base, extra].filter(Boolean).join(' ');
   return c === '' ? {} : { className: c };
@@ -755,11 +761,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
           <label className="canvas-flow">Case{' '}
             <select
               value={model.flowCase ?? ''}
-              title="Show every case of this flow, or one path from its start to an end, numbered 1, 2, 3…"
+              title={model.cases.find((c) => c.id === model.flowCase)?.name
+                ?? 'Show every case of this flow, or one path from its start to an end, numbered 1, 2, 3…'}
               onChange={(ev) => onFlowCase?.(ev.target.value === '' ? null : ev.target.value)}
             >
               <option value="">All cases</option>
-              {model.cases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {model.cases.map((c, i) => <option key={c.id} value={c.id} title={c.name}>{caseLabel(c.name, i)}</option>)}
             </select>
           </label>
         )}

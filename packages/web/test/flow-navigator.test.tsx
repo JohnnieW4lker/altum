@@ -9,7 +9,7 @@ import { navSteps } from '../src/screens/graph/FlowNavigator';
 const h = vi.hoisted(() => ({ layout: vi.fn() }));
 vi.mock('../src/api', async (orig) => ({ ...(await orig<typeof import('../src/api')>()), api: { layout: h.layout } }));
 
-import { Canvas, type CanvasEdit } from '../src/screens/graph/Canvas';
+import { Canvas, caseLabel, type CanvasEdit } from '../src/screens/graph/Canvas';
 
 const map = mkMap([{ id: 'app', kind: 'layer', name: 'App' }]);
 const nodes = ['Order', 'Stripe', 'Mailer', 'Audit'].map((id) => ({ id, kind: 'class' as const, name: id, parentId: 'arch:app' }));
@@ -130,5 +130,12 @@ describe('flow cases', () => {
     rerender(<Canvas {...props} graph={graph()} readOnly flow="pay" flowCase="p3" onFlowCase={onFlowCase} />);
     expect((screen.getByRole('combobox', { name: /Case/ }) as HTMLSelectElement).value).toBe('p3');
     expect(document.querySelector('.react-flow__edge[data-id="p2"]')).toBeNull();
+  });
+});
+
+describe('caseLabel', () => {
+  it('shows the number and the last fork, shortened', () => {
+    expect(caseLabel('paid › in stock', 0)).toBe('1. in stock');
+    expect(caseLabel(`a › ${'x'.repeat(80)}`, 2)).toBe(`3. ${'x'.repeat(59)}…`);
   });
 });
