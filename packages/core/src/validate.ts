@@ -128,6 +128,18 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
     while (cur && !seen.has(cur.id) && cur.after !== undefined && !stepAfterProblem(cur)) { seen.add(cur.id); cur = doc.edges[cur.after]; }
     if (cur && cur.id === e.id) warn(`flow step '${e.id}' is part of an 'after' cycle; treated as a first step`, e.id);
   }
+  // a fork (several steps of one flow after the same step, or several first steps) starts one case per step: its
+  // `when` names the case
+  const forks = new Map<string, GEdge[]>();
+  for (const e of Object.values(doc.edges)) {
+    if (e.kind !== 'flow' || typeof e.flow !== 'string' || e.flow === '') continue;
+    const key = `${e.flow}\u0000${stepAfterProblem(e) === undefined ? e.after ?? '' : ''}`;
+    forks.set(key, [...(forks.get(key) ?? []), e]);
+  }
+  for (const sibs of forks.values()) {
+    if (sibs.length < 2) continue;
+    for (const e of sibs) if (!e.when?.trim()) warn(`flow step '${e.id}' forks without 'when': name the case it starts`, e.id);
+  }
 
   // Rule targets are bare map ids; warning (not error) so removing a map node never blocks later map edits.
   if (isMap) {

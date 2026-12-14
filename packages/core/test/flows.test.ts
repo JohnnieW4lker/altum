@@ -210,3 +210,52 @@ describe('outline Flows section', () => {
     expect(renderOutline({ graph: g() })).not.toContain('Flows');
   });
 });
+
+describe('flow cases', () => {
+  const cases = (doc: ReturnType<typeof g>, flow = 'checkout') => flowSteps(doc).find((f) => f.name === flow)!.cases;
+
+  it('a flow without forks is one case named after the flow', () => {
+    expect(cases(g(step('s1'), step('s2', { after: 's1' })))).toEqual([{ id: 's2', name: 'checkout', stepIds: ['s1', 's2'] }]);
+  });
+
+  it('every root-to-leaf path is a case, named by the whens of its forks, in reading order', () => {
+    const doc = g(
+      step('s1'),
+      step('s2a', { after: 's1', when: 'paid' }), step('s2b', { after: 's1', when: 'declined' }),
+      step('s3a', { after: 's2a', when: 'in stock' }), step('s3b', { after: 's2a', when: 'backorder' }),
+      step('s4', { after: 's3a' }),
+    );
+    expect(cases(doc)).toEqual([
+      { id: 's4', name: 'paid › in stock', stepIds: ['s1', 's2a', 's3a', 's4'] },
+      { id: 's3b', name: 'paid › backorder', stepIds: ['s1', 's2a', 's3b'] },
+      { id: 's2b', name: 'declined', stepIds: ['s1', 's2b'] },
+    ]);
+  });
+
+  it('a fork step without when is named by its number', () => {
+    const doc = g(step('s1'), step('s2a', { after: 's1', when: 'paid' }), step('s2b', { after: 's1' }));
+    expect(cases(doc).map((c) => c.name)).toEqual(['paid', '2b']);
+  });
+
+  it('several first steps each start a case', () => {
+    const doc = g(step('s1', { when: 'web' }), step('s2', { when: 'app' }));
+    expect(cases(doc).map((c) => [c.id, c.name])).toEqual([['s1', 'web'], ['s2', 'app']]);
+  });
+});
+
+describe('flow cases in validation and outline', () => {
+  const forked = () => g(step('s1'), step('s2a', { after: 's1', when: 'paid' }), step('s2b', { after: 's1' }), step('s3', { after: 's2a' }));
+
+  it('warns on a fork step without when, not on named ones or plain steps', () => {
+    const msgs = validateDoc(forked()).filter((i) => i.level === 'warning').map((i) => i.message);
+    expect(msgs).toEqual([`flow step 's2b' forks without 'when': name the case it starts`]);
+  });
+
+  it('lists the cases of a forked flow, and none for a straight one', () => {
+    const text = renderOutline({ graph: forked(), map: mkMap([]) });
+    expect(text).toContain('    Cases:');
+    expect(text).toContain('      Case "paid": 1 s1 → 2 s2a → 3 s3');
+    expect(text).toContain('      Case "2b": 1 s1 → 2 s2b');
+    expect(renderOutline({ graph: g(step('s1'), step('s2', { after: 's1' })), map: mkMap([]) })).not.toContain('Cases:');
+  });
+});

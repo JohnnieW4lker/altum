@@ -71,11 +71,13 @@ describe('mcp', () => {
     const text = (p.messages[0].content as { text: string }).text;
     expect(text).toContain("1. Call graph_changes since your last revision and graph_get; list the user's edits back to them before coding.");
     expect(text).toContain('c_x');
-    const fork = 'Give each step an id so later steps in the same batch can name it in after. A fork is several steps with the same after, each with its own when.';
+    const fork = 'Give each step an id so later steps in the same batch can name it in after. A fork is several steps with the same after, each with its own when';
     const apply = (await client.listTools()).tools.find((t) => t.name === 'graph_apply')!;
     expect(apply.description).toContain(fork);
+    expect(apply.description).toContain('every fork step needs a when naming its case');
     const d = await client.getPrompt({ name: 'altum_design', arguments: { chatId: 'c_x' } });
     expect((d.messages[0].content as { text: string }).text).toContain(fork);
+    expect((d.messages[0].content as { text: string }).text).toContain('the when of every fork step names its case');
   });
 
   it('asks agents for full descriptions and sentence-long step labels everywhere they write them', async () => {

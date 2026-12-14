@@ -275,7 +275,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     + 'A flow is the ordered path a change implements: add kind "flow" edges between its main classes with flow (flow name), '
     + "label (the step's action), after (id of the previous step; omit for the first) and when (condition, on forks). "
     + 'Give each step an id so later steps in the same batch can name it in after. '
-    + 'A fork is several steps with the same after, each with its own when. '
+    + 'A fork is several steps with the same after, each with its own when; each path to an end is a case the user views on its own, named by the whens of its forks, so every fork step needs a when naming its case. Unrelated processes are separate flows. '
     + 'Any edge may carry example: a short sample of what passes along it (e.g. "variant SKU-123 → template #45"). '
     + 'Write for a reviewer who reads the graph instead of the code: every node gets a description of 2-5 sentences '
     + '(responsibility; inputs and outputs; who calls it; async, transactions, failure handling), every step label is '

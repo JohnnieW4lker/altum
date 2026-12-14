@@ -88,7 +88,9 @@ export function aggregateEdges(
 }
 
 export interface FlowStep { edge: GEdge; number: string; depth: number }
-export interface FlowInfo { name: string; steps: FlowStep[] }
+/** One path from a flow's first step to one of its ends; a step's number inside it is its depth. */
+export interface FlowCase { id: string; name: string; stepIds: string[] }
+export interface FlowInfo { name: string; steps: FlowStep[]; cases: FlowCase[] }
 
 export const isFlowEdge = (e: GEdge): boolean => e.kind === 'flow';
 
@@ -134,17 +136,22 @@ export function flowSteps(doc: Doc): FlowInfo[] {
       list.push(e);
     }
     const steps: FlowStep[] = [];
-    const walk = (parent: string | undefined, depth: number, letters: string, guard: Set<string>): void => {
-      const sibs = (kids.get(parent) ?? []).sort((a, b) => cmp(a.id, b.id));
+    const cases: FlowCase[] = [];
+    // path: step ids from the first step; names: one part per fork passed (its when, else its number)
+    const walk = (parent: string | undefined, depth: number, letters: string, path: string[], names: string[]): void => {
+      const sibs = (kids.get(parent) ?? []).filter((e) => !path.includes(e.id)).sort((a, b) => cmp(a.id, b.id));
       sibs.forEach((e, i) => {
-        if (guard.has(e.id)) return;
         const l = letters + (sibs.length > 1 ? letter(i) : '');
-        steps.push({ edge: e, number: `${depth}${l}`, depth });
-        walk(e.id, depth + 1, l, new Set([...guard, e.id]));
+        const number = `${depth}${l}`;
+        steps.push({ edge: e, number, depth });
+        const p = [...path, e.id];
+        const n = sibs.length > 1 ? [...names, e.when?.trim() || number] : names;
+        if ((kids.get(e.id) ?? []).every((k) => p.includes(k.id))) cases.push({ id: e.id, name: n.length > 0 ? n.join(' › ') : name, stepIds: p });
+        else walk(e.id, depth + 1, l, p, n);
       });
     };
-    walk(undefined, 1, '', new Set());
-    out.push({ name, steps });
+    walk(undefined, 1, '', [], []);
+    out.push({ name, steps, cases });
   }
   return out;
 }

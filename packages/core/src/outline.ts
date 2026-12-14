@@ -131,6 +131,11 @@ export function renderOutline(opts: {
         const e = s.edge;
         lines.push(`    ${s.number}${e.when ? ` [${e.when}]` : ''} ${nameOf(e.from)} → ${nameOf(e.to)}${e.label ? `: ${e.label}` : ''}${e.example ? ` e.g. ${e.example}` : ''} (${e.id})`);
       }
+      if (f.cases.length > 1) {
+        const depth = new Map(f.steps.map((s) => [s.edge.id, s.depth]));
+        lines.push('    Cases:');
+        for (const c of f.cases) lines.push(`      Case "${c.name}": ${c.stepIds.map((id) => `${depth.get(id)} ${id}`).join(' → ')}`);
+      }
     }
   }
   if (opts.violations?.length) {
