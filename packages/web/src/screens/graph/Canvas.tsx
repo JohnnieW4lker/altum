@@ -193,6 +193,9 @@ export interface CanvasProps {
   /** Flow mode: the selected flow (null = all flows) and its setter; the picker shows only in flow mode. */
   flow?: string | null;
   onFlow?: (name: string | null) => void;
+  /** a case (leaf step id) of the picked flow, shown on its own; null = all cases */
+  flowCase?: string | null;
+  onFlowCase?: (id: string | null) => void;
   /** Rename / delete the selected flow (graph screen, editable view); shown only when one flow is selected. */
   onRenameFlow?: (name: string) => void;
   onDeleteFlow?: (name: string) => void;
@@ -208,7 +211,7 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, flowCase = null, onFlowCase, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const canvasEl = useRef<HTMLDivElement>(null);
   const isMap = graph.type === 'architecture';
@@ -226,8 +229,8 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
     : undefined), [readOnly, diffBase, diffMarks]);
   const fullModel = useMemo(
     () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {})
-      : canvasView(graph, map, violations, { flow, ...(ghosts !== undefined ? { ghosts } : {}) })),
-    [graph, map, violations, touchedBy, flow, ghosts],
+      : canvasView(graph, map, violations, { flow, flowCase, ...(ghosts !== undefined ? { ghosts } : {}) })),
+    [graph, map, violations, touchedBy, flow, flowCase, ghosts],
   );
   // Kinds (and flow roles) the user hid in the legend; remembered per browser. The map screen shows everything.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
@@ -745,6 +748,18 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
             >
               <option value="">All flows</option>
               {model.flows.map((f) => <option key={f} value={f}>{f}</option>)}
+            </select>
+          </label>
+        )}
+        {model.mode === 'flows' && !isMap && model.cases !== undefined && (
+          <label className="canvas-flow">Case{' '}
+            <select
+              value={model.flowCase ?? ''}
+              title="Show every case of this flow, or one path from its start to an end, numbered 1, 2, 3…"
+              onChange={(ev) => onFlowCase?.(ev.target.value === '' ? null : ev.target.value)}
+            >
+              <option value="">All cases</option>
+              {model.cases.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
         )}

@@ -100,3 +100,35 @@ describe('flow navigator (wiring)', () => {
     expect(nav.textContent).not.toContain('Step 2 of 3');
   });
 });
+
+describe('flow cases', () => {
+  it('a forked flow offers its cases; one case shows only its steps, numbered by depth', () => {
+    const all = canvasView(graph(), map, [], { flow: 'pay' });
+    expect(all.cases).toEqual([{ id: 'p2', name: 'paid' }, { id: 'p3', name: 'failed' }]);
+    expect(all.flowCase).toBeUndefined();
+    const one = canvasView(graph(), map, [], { flow: 'pay', flowCase: 'p3' });
+    expect(one.flowCase).toBe('p3');
+    expect(navSteps(one).map((x) => [x.number, x.id])).toEqual([['1', 'p1'], ['2', 'p3']]);
+  });
+
+  it('no cases for a straight flow or with no flow picked; an unknown case shows the whole flow', () => {
+    expect(canvasView(graph(), map, [], { flow: 'audit' }).cases).toBeUndefined();
+    expect(canvasView(graph(), map, []).cases).toBeUndefined();
+    const stale = canvasView(graph(), map, [], { flow: 'pay', flowCase: 'gone' });
+    expect(stale.flowCase).toBeUndefined();
+    expect(navSteps(stale).map((x) => x.id)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('the Case picker appears for a forked flow and limits the steps', async () => {
+    const onFlowCase = vi.fn();
+    const { rerender } = render(<Canvas {...props} graph={graph()} readOnly flow="audit" onFlowCase={onFlowCase} />);
+    await screen.findByText('Order');
+    expect(screen.queryByRole('combobox', { name: /Case/ })).toBeNull();
+    rerender(<Canvas {...props} graph={graph()} readOnly flow="pay" onFlowCase={onFlowCase} />);
+    fireEvent.change(screen.getByRole('combobox', { name: /Case/ }), { target: { value: 'p3' } });
+    expect(onFlowCase).toHaveBeenCalledWith('p3');
+    rerender(<Canvas {...props} graph={graph()} readOnly flow="pay" flowCase="p3" onFlowCase={onFlowCase} />);
+    expect((screen.getByRole('combobox', { name: /Case/ }) as HTMLSelectElement).value).toBe('p3');
+    expect(document.querySelector('.react-flow__edge[data-id="p2"]')).toBeNull();
+  });
+});

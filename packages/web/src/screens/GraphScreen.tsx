@@ -153,7 +153,9 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
   const { data, error, reload } = useGraphDoc(gid);
   const online = useOnline();
   const [focus, setFocus] = useState<string | null>(null);
-  const [flow, setFlow] = useState<string | null>(null);
+  const [flow, setFlowState] = useState<string | null>(null);
+  const [flowCase, setFlowCase] = useState<string | null>(null);
+  const setFlow = useCallback((name: string | null) => { setFlowState(name); setFlowCase(null); }, []);
   const [flowDialog, setFlowDialog] = useState<{ mode: 'rename' | 'delete'; name: string } | null>(null);
   const [chats, setChats] = useState<Chat[]>([]);
   const [busy, setBusy] = useState(false);
@@ -255,7 +257,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
           </div>
         ) : (
           <Canvas
-            graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow}
+            graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow} flowCase={flowCase} onFlowCase={setFlowCase}
             onOpen={setFocus} onError={onError}
             {...(viewing ? { readOnly: true, ...(marks !== undefined && ed.past !== null ? { diffMarks: marks, diffBase: ed.past.doc } : {}) } : {
               edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef,

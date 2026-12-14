@@ -47,6 +47,10 @@ export interface CanvasModel {
   mode: 'flows' | 'relations';
   /** every flow name, sorted ([] in relations mode) */
   flows: string[];
+  /** the picked flow's cases when it forks (each path from its first step to an end), else absent */
+  cases?: { id: string; name: string }[];
+  /** the case shown, when one of `cases` is picked: only its steps are drawn, numbered by depth */
+  flowCase?: string;
 }
 
 /**
@@ -164,6 +168,8 @@ export function canvasView(
   graph: BranchGraph, map: ArchitectureMap, violations: Violation[],
   opts: {
     flow?: string | null;
+    /** A case (leaf step id, from `cases`) of the picked flow: only its steps are shown, numbered 1..n. */
+    flowCase?: string | null;
     /** Diff view: `graph` carries removed elements as ghosts (`ids`); live steps are numbered without them and a ghost
      *  step gets its number in the viewed revision `old` (none when `old` has no number for it). */
     ghosts?: { ids: ReadonlySet<string>; old: Doc };
@@ -259,7 +265,7 @@ export function canvasView(
       }));
     return { nodes, edges, mode: 'relations', flows: [] };
   }
-  return flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null);
+  return flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null, opts.flowCase ?? null);
 }
 
 /**
@@ -270,11 +276,11 @@ function stepsWithGhosts(graph: BranchGraph, ghosts: { ids: ReadonlySet<string>;
   const liveEdges = Object.fromEntries(Object.entries(graph.edges).filter(([id]) => !ghosts.ids.has(id)));
   const live = flowSteps({ ...graph, edges: liveEdges });
   const oldNumber = new Map(flowSteps(ghosts.old).flatMap((f) => f.steps.map((st) => [st.edge.id, st] as const)));
-  const byName = new Map(live.map((f) => [f.name, { name: f.name, steps: [...f.steps] }]));
+  const byName = new Map(live.map((f) => [f.name, { name: f.name, steps: [...f.steps], cases: f.cases }]));
   for (const e of Object.values(graph.edges).sort(byId)) {
     if (!ghosts.ids.has(e.id) || !isFlowEdge(e) || typeof e.flow !== 'string' || e.flow === '') continue;
     const was = oldNumber.get(e.id);
-    const f = byName.get(e.flow) ?? { name: e.flow, steps: [] };
+    const f = byName.get(e.flow) ?? { name: e.flow, steps: [], cases: [] };
     byName.set(e.flow, f);
     f.steps.push({ edge: e, number: was?.number ?? '', depth: was?.depth ?? 0 });
   }
@@ -287,10 +293,17 @@ function stepsWithGhosts(graph: BranchGraph, ghosts: { ids: ReadonlySet<string>;
  */
 function flowMode(
   graph: BranchGraph, nodes: CanvasNode[], flows: ReturnType<typeof flowSteps>, onCanvas: ReadonlySet<string>,
-  violatingIds: ReadonlySet<string>, selected: string | null,
+  violatingIds: ReadonlySet<string>, selected: string | null, flowCase: string | null,
 ): CanvasModel {
   const names = flows.map((f) => f.name);
-  const shown = selected !== null && names.includes(selected) ? flows.filter((f) => f.name === selected) : flows;
+  const picked = selected !== null ? flows.find((f) => f.name === selected) : undefined;
+  const cases = picked !== undefined && picked.cases.length > 1 ? picked.cases : [];
+  const theCase = cases.find((c) => c.id === flowCase);
+  // one case: its steps only, each numbered by its depth
+  const shown = picked === undefined ? flows : theCase === undefined ? [picked] : [{
+    ...picked,
+    steps: picked.steps.filter((st) => theCase.stepIds.includes(st.edge.id)).map((st) => ({ ...st, number: String(st.depth) })),
+  }];
   const edges: CanvasEdge[] = [];
   const stepsOf = new Map<string, Set<string>>(); // main node → step numbers touching it
   const touch = (id: string, num: string) => {
@@ -349,7 +362,11 @@ function flowMode(
     }
   }
   edges.push(...lines.values());
-  return { nodes, edges, mode: 'flows', flows: names };
+  return {
+    nodes, edges, mode: 'flows', flows: names,
+    ...(cases.length > 0 ? { cases: cases.map((c) => ({ id: c.id, name: c.name })) } : {}),
+    ...(theCase !== undefined ? { flowCase: theCase.id } : {}),
+  };
 }
 
 /**
