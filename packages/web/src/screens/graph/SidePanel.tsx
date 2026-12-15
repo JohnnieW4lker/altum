@@ -7,6 +7,7 @@ import { api } from '../../api';
 import { Markdown } from '../../ui/Markdown';
 import { PathsEditor } from '../architecture/PathsEditor';
 import { RulesEditor } from '../architecture/RulesEditor';
+import { CodeLinks } from './CodeLinks';
 import { DEFAULT_FLOW_NAME, RELATION_KINDS } from './EdgeKindPicker';
 
 /** Resolves to `false`/`null` (or rejects) when the write did not happen; the panel then keeps the user's draft. */
@@ -25,6 +26,8 @@ export interface SidePanelProps {
   onDelete?: () => void;
   onPromote?: () => void;
   onClose?: () => void;
+  /** How the node's code reference drifted from the code, if it did. */
+  drift?: 'stale' | 'missing';
 }
 
 const GRAPH_KINDS = ['block', ...SYSTEM_KINDS, ...CLASS_KINDS] as const;
@@ -275,7 +278,7 @@ function Shell({ title, onClose, children }: { title: string; onClose?: () => vo
   );
 }
 
-function NodePanel({ node, doc, archMap, onApply, onAddChild, onDelete, onPromote, onClose }: SidePanelProps & { node: GNode }) {
+function NodePanel({ node, doc, archMap, onApply, onAddChild, onDelete, onPromote, onClose, drift }: SidePanelProps & { node: GNode }) {
   const [preview, setPreview] = useState(false);
   const set = (patch: Extract<Op, { op: 'updateNode' }>['set']) => send(onApply, [{ op: 'updateNode', id: node.id, set: patch }]);
   const isMap = doc.type === 'architecture';
@@ -318,6 +321,9 @@ function NodePanel({ node, doc, archMap, onApply, onAddChild, onDelete, onPromot
         }}
       />
       <TextField label="Code ref" value={node.codeRef ?? ''} commit={(text) => set({ codeRef: text.trim() === '' ? null : text.trim() })} />
+      {doc.type === 'graph' && node.codeRef !== undefined && node.codeRef.trim() !== '' && (
+        <CodeLinks graphId={doc.id} codeRef={node.codeRef} {...(drift !== undefined ? { drift } : {})} />
+      )}
       {isMap ? (
         <>
           <PathsEditor paths={node.paths ?? []} onChange={(paths) => set({ paths: paths.length === 0 ? null : paths })} />

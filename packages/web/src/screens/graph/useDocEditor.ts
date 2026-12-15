@@ -37,9 +37,9 @@ export function useDocEditor<D extends Doc>({ target, doc, unseen, reload, defau
   const onError = useCallback((m: string) => setToast(m), []);
 
   // --- changes / history ---
-  const [drawer, setDrawer] = useState<'changes' | 'history' | null>(null);
+  const [drawer, setDrawer] = useState<'changes' | 'history' | 'drift' | null>(null);
   const [past, setPast] = useState<PastView | null>(null);
-  const openDrawer = useCallback((d: 'changes' | 'history' | null) => { setDrawer(d); setPast(null); }, []);
+  const openDrawer = useCallback((d: 'changes' | 'history' | 'drift' | null) => { setDrawer(d); setPast(null); }, []);
   const drawerRef = useRef(drawer);
   drawerRef.current = drawer;
   const viewing = past !== null;

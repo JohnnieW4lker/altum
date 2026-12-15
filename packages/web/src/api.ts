@@ -38,6 +38,18 @@ export class ApiError extends Error {
 
 const enc = encodeURIComponent;
 
+/** ~30 lines of a file around a codeRef's line or symbol (`exists` false when the file is gone). */
+export interface CodeSnippet { path: string; exists: boolean; focusLine?: number; startLine: number; lines: string[]; totalLines: number }
+/** Where the graph's branch lives on disk, and its GitHub repository when `origin` is on GitHub. */
+export interface RepoInfo { root: string; github?: { url: string; branch: string } }
+/** How design and code drifted: missing codeRef files, done nodes changed later, changed files nobody drew. */
+export interface Drift {
+  missing: { nodeId: string; path: string }[];
+  stale: { nodeId: string; path: string; changedAt: string; nodeAt: string }[];
+  uncovered: string[];
+  uncoveredError?: string;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method };
   if (body !== undefined) {
@@ -83,6 +95,9 @@ export const api = {
     post<WriteResult>(`/api/graphs/${enc(gid)}/delete`, { baseRevision, ids, childMode }),
   promote: (gid: string, nodeIds: string[]) =>
     post<WriteResult>(`/api/graphs/${enc(gid)}/promote`, { nodeIds }),
+  codeSnippet: (gid: string, ref: string) => get<CodeSnippet>(`/api/graphs/${enc(gid)}/code?ref=${enc(ref)}`),
+  repo: (gid: string) => get<RepoInfo>(`/api/graphs/${enc(gid)}/repo`),
+  drift: (gid: string) => get<Drift>(`/api/graphs/${enc(gid)}/drift`),
   graphState: (gid: string, state: 'active' | 'archived') =>
     post<Record<string, never>>(`/api/graphs/${enc(gid)}/state`, { state }),
 

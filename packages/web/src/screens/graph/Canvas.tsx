@@ -202,6 +202,8 @@ export interface CanvasProps {
   /** a case (leaf step id) of the picked flow, shown on its own; null = all cases */
   flowCase?: string | null;
   onFlowCase?: (id: string | null) => void;
+  /** Cards whose code reference drifted: the file is gone, or changed after the card was marked done. */
+  driftMarks?: ReadonlyMap<string, 'stale' | 'missing'>;
   /** Rename / delete the selected flow (graph screen, editable view); shown only when one flow is selected. */
   onRenameFlow?: (name: string) => void;
   onDeleteFlow?: (name: string) => void;
@@ -217,7 +219,7 @@ export interface CanvasProps {
   edit?: CanvasEdit;
 }
 
-function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, flowCase = null, onFlowCase, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
+function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaultsEpoch = 0, pinOpenRef, revealRef, touchedBy, onOpen, flow = null, onFlow, flowCase = null, onFlowCase, driftMarks, onRenameFlow, onDeleteFlow, highlightedIds, diffMarks, diffBase, readOnly = false, onError, edit }: CanvasProps) {
   const rf = useReactFlow();
   const canvasEl = useRef<HTMLDivElement>(null);
   const isMap = graph.type === 'architecture';
@@ -517,10 +519,11 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
             ...(edit !== undefined && (n.data.isBlock || isMap) ? { onAddChild: () => edit.onAddChild(n.id) } : {}),
             highlighted: highlightedIds?.has(n.id) ?? false,
             ...(diffMarks?.has(n.id) ? { diff: diffMarks.get(n.id) } : {}),
+            ...(driftMarks?.has(n.id) ? { drift: driftMarks.get(n.id) } : {}),
           },
         };
       });
-  }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, edit]);
+  }, [merged, vis, collapsed, hasKids, outside, isMap, toggleCollapse, onOpen, highlightedIds, diffMarks, driftMarks, edit]);
 
   const selectedId = edit?.selected?.kind === 'node' ? edit.selected.id : null;
   const selectedEdge0 = edit?.selected?.kind === 'edge' ? edit.selected.id : null;

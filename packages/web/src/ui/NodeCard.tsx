@@ -17,6 +17,8 @@ export type NodeCardData = CanvasNode['data'] & {
   onAddChild?: () => void;
   /** History diff mode: how this element differs from the viewed revision. */
   diff?: 'added' | 'removed' | 'changed';
+  /** Its code drifted: the file is gone, or changed after the card was marked done. */
+  drift?: 'stale' | 'missing';
   /** A box holding other boxes: no zoomed-out label (its inner boxes carry theirs). */
   outerBox?: boolean;
 };
@@ -51,6 +53,13 @@ export function NodeCard({ data, highlighted = false }: { data: NodeCardData; hi
           >
             {stepNums.join(', ')}
           </span>
+        )}
+        {data.drift !== undefined && (
+          <span
+            className={`node-card-drift drift-${data.drift}`}
+            title={data.drift === 'missing' ? 'Its code file does not exist' : 'Its code changed after it was marked done'}
+            aria-label={data.drift === 'missing' ? 'code file missing' : 'code changed since done'}
+          >{data.drift === 'missing' ? '∅' : '≠'}</span>
         )}
         {data.progress !== null && data.progress.total > 0 && (
           <span className="node-card-progress">{data.progress.done}/{data.progress.total}</span>

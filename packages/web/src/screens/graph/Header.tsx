@@ -6,10 +6,12 @@ import { CopyButton } from '../../ui/CopyButton';
 
 export interface PromptChat { id: string; title: string }
 
-export function Header({ graph, chatTitles, violations, online, busy, onToggleState, changeCount, onOpenChanges, onOpenHistory, promptChats }: {
+export function Header({ graph, chatTitles, violations, online, busy, onToggleState, changeCount, onOpenChanges, onOpenHistory, driftCount = 0, onOpenDrift, promptChats }: {
   graph: BranchGraph; chatTitles: string[]; violations: Violation[]; online: boolean; busy: boolean;
   onToggleState: () => void;
   changeCount: number; onOpenChanges: () => void; onOpenHistory: () => void;
+  /** How far design and code drifted apart; the badge opens the list. */
+  driftCount?: number; onOpenDrift?: () => void;
   /** Chats of this graph, most recently updated first. */
   promptChats: PromptChat[];
 }) {
@@ -40,6 +42,11 @@ export function Header({ graph, chatTitles, violations, online, busy, onToggleSt
           {changeCount > 0 && (
             <button type="button" className="changes-badge" onClick={onOpenChanges}>
               {changeCount} {changeCount === 1 ? 'change' : 'changes'}
+            </button>
+          )}
+          {driftCount > 0 && onOpenDrift !== undefined && (
+            <button type="button" className="drift-badge" title="Where the design and the code differ" onClick={onOpenDrift}>
+              {driftCount} code {driftCount === 1 ? 'difference' : 'differences'}
             </button>
           )}
           <button type="button" onClick={onOpenHistory}>History</button>

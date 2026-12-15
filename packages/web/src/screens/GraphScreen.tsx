@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { CLASS_KINDS, SYSTEM_KINDS, flowSteps, isFlowEdge, nextAfter, type BranchGraph, type Op } from '@altum/core';
-import { api, type Chat, type GraphBundle } from '../api';
+import { api, type Chat, type Drift, type GraphBundle } from '../api';
 import { subscribe, useOnline } from '../live';
 import { designPrompt } from '../model/prompts';
 import { CopyButton } from '../ui/CopyButton';
@@ -10,6 +10,7 @@ import { Toast } from '../ui/Toast';
 import { Breadcrumb } from './graph/Breadcrumb';
 import { AddNodeMenu } from './graph/AddNodeMenu';
 import { ChangesDrawer } from './graph/ChangesDrawer';
+import { DriftDrawer, driftCount, driftMarks } from './graph/DriftDrawer';
 import { HistoryDrawer, type PastView } from './graph/HistoryDrawer';
 import { Canvas } from './graph/Canvas';
 import { DeleteDialog } from './graph/DeleteDialog';
@@ -181,6 +182,16 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     if (parentId !== null) await revealRef.current?.(parentId);
   }, []);
   const ed = useDocEditor({ target: { docType: 'graph', id: gid }, doc: data?.graph ?? null, unseen: data?.unseen, reload, defaultParent, onAdded, otherDialogOpen: flowDialog !== null });
+  // Design vs code drift, refreshed with each new revision (advisory: a failed check shows nothing)
+  const [drift, setDrift] = useState<Drift | null>(null);
+  const liveRevision = data?.graph.revision;
+  useEffect(() => {
+    if (liveRevision === undefined) return;
+    let live = true;
+    Promise.resolve().then(() => api.drift(gid)).then((d) => { if (live) setDrift(d); }, () => { if (live) setDrift(null); });
+    return () => { live = false; };
+  }, [gid, liveRevision]);
+  const marksOfDrift = useMemo(() => driftMarks(drift), [drift]);
   const {
     toast, setToast, closeToast, onError, drawer, openDrawer, drawerRef, setPast, viewing, highlights, changeCount, marks,
     selected, setSelected, picker, setPicker, adding, setAdding, deleting, setDeleting, write, applyOps, requestDelete, edit,
@@ -241,6 +252,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
     <div className="graph-screen">
       <Header graph={graph} chatTitles={titles} violations={violations} online={online} busy={busy} onToggleState={() => { void toggleState(); }}
         changeCount={changeCount} onOpenChanges={() => openDrawer('changes')} onOpenHistory={() => openDrawer('history')}
+        driftCount={viewing ? 0 : driftCount(drift)} onOpenDrift={() => openDrawer('drift')}
         promptChats={promptChats}
       />
       {error !== null && <p className="error">Refresh failed: {error}</p>}
@@ -258,7 +270,7 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
         ) : (
           <Canvas
             graph={shown} map={map} violations={viewing ? [] : violations} focus={focusId} flow={flow} onFlow={setFlow} flowCase={flowCase} onFlowCase={setFlowCase}
-            onOpen={setFocus} onError={onError}
+            onOpen={setFocus} onError={onError} {...(viewing ? {} : { driftMarks: marksOfDrift })}
             {...(viewing ? { readOnly: true, ...(marks !== undefined && ed.past !== null ? { diffMarks: marks, diffBase: ed.past.doc } : {}) } : {
               edit, highlightedIds: highlights, changedIds: highlights, defaultsEpoch, pinOpenRef, revealRef,
               onRenameFlow: (name: string) => setFlowDialog({ mode: 'rename', name }),
@@ -284,12 +296,16 @@ function GraphView({ gid, projectId }: { gid: string; projectId: string }) {
             onClose={() => openDrawer(null)}
           />
         )}
+        {drawer === 'drift' && drift !== null && (
+          <DriftDrawer drift={drift} graph={graph} onSelect={(id) => { if (Object.hasOwn(graph.nodes, id)) setSelected({ kind: 'node', id }); }} onClose={() => openDrawer(null)} />
+        )}
         {drawer === 'history' && (
           <HistoryDrawer docType="graph" id={gid} current={graph} onView={(v) => { if (drawerRef.current === 'history') setPast(v); }} onClose={() => openDrawer(null)} />
         )}
         {!viewing && selected !== null && selected.kind === 'node' && Object.hasOwn(graph.nodes, selected.id) && (
           <SidePanel
             node={graph.nodes[selected.id]} doc={graph} archMap={map} onApply={applyOps}
+            {...(marksOfDrift.has(selected.id) ? { drift: marksOfDrift.get(selected.id) } : {})}
             {...(!(CLASS_KINDS as readonly string[]).includes(graph.nodes[selected.id].kind) ? { onAddChild: () => setAdding({ parentId: selected.id }) } : {})}
             onDelete={requestDelete}
             onPromote={() => { void promote(selected.id); }}
