@@ -138,14 +138,15 @@ progress::-moz-progress-bar { background: var(--ok); }
 .breadcrumb button { height: auto; padding: 0; border: 0; background: none; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; font-weight: 400; }
 .graph-canvas { position: relative; flex: 1; min-width: 0; min-height: 0; }
 
-/* floating canvas controls */
+/* floating canvas controls: the tools stay on the first line at the right; the lens bar sits left of them when there
+   is room and drops below them on narrow screens instead of pushing them down */
 .canvas-top {
-  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px;
-  pointer-events: none;
+  position: absolute; top: 10px; left: 10px; right: 10px; z-index: 5; display: flex; flex-direction: row-reverse;
+  flex-wrap: wrap; align-items: flex-start; gap: 8px; pointer-events: none;
 }
 .canvas-top > * { pointer-events: auto; }
 .canvas-tools {
-  margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  order: -1; margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   justify-content: flex-end; min-width: 0; padding: 5px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--glass); backdrop-filter: blur(10px); box-shadow: var(--shadow);
 }
