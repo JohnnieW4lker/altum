@@ -66,10 +66,10 @@ describe('validateDoc', () => {
     expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'a' }]);
   });
 
-  it('rejects children under a class', () => {
+  it('rejects children under a class other than its functions', () => {
     const g = mkGraph([
       { id: 'c', kind: 'class', name: 'C' },
-      { id: 'm', kind: 'function', name: 'm', parentId: 'c' },
+      { id: 'm', kind: 'class', name: 'm', parentId: 'c' },
     ]);
     expect(errors(validateDoc(g))).toMatchObject([{ elementId: 'm' }]);
   });
@@ -135,5 +135,22 @@ describe('validateDoc', () => {
       [{ from: 'a', to: 'b', kind: 'teleports' as never }],
     );
     expect(errors(validateDoc(g)).length).toBe(3);
+  });
+});
+
+describe('functions inside classes', () => {
+  const errs = (parentKind: string, childKind: string) => validateDoc(mkGraph([
+    { id: 'P', kind: parentKind as never, name: 'P' },
+    { id: 'c', kind: childKind as never, name: 'c', parentId: 'P' },
+  ], [])).filter((i) => i.level !== 'info');
+
+  it('a class, abstract class, trait or interface may hold functions, quietly', () => {
+    for (const k of ['class', 'abstract-class', 'trait', 'interface']) expect(errs(k, 'function')).toEqual([]);
+  });
+
+  it('nothing else may sit inside a class-level node', () => {
+    expect(errs('class', 'class')[0].message).toBe("node 'c' cannot be inside class 'P': only functions (its methods) can be");
+    expect(errs('enum', 'function')[0].message).toMatch(/class-level nodes cannot have children/);
+    expect(errs('function', 'function')[0].message).toMatch(/class-level nodes cannot have children/);
   });
 });

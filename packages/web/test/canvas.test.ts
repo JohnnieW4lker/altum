@@ -305,3 +305,15 @@ describe('canvasView flow mode', () => {
     expect(v.edges).toMatchObject([{ id: 'x', from: 'A', to: 'arch:domain', variant: 'step' }]);
   });
 });
+
+describe('functions inside a class', () => {
+  it('the class becomes a box holding its function cards', () => {
+    const g = mkGraph([
+      { id: 'Canvas', kind: 'class', name: 'Canvas', parentId: 'arch:orders' },
+      { id: 'builtEdges', kind: 'function', name: 'builtEdges', parentId: 'Canvas' },
+    ], []);
+    const nodes = canvasView(g, map(), []).nodes;
+    expect(nodes.find((n) => n.id === 'Canvas')?.kind).toBe('frame');
+    expect(nodes.find((n) => n.id === 'builtEdges')).toMatchObject({ kind: 'node', parentId: 'Canvas' });
+  });
+});

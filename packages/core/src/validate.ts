@@ -5,6 +5,8 @@ import {
 
 const ARCH_PREFIX = 'arch:';
 const isClassLevel = (k: string) => (CLASS_KINDS as readonly string[]).includes(k);
+/** Class-level kinds that may hold functions (their methods); no other class-level node has children. */
+const MEMBER_HOSTS: ReadonlySet<string> = new Set(['class', 'abstract-class', 'trait', 'interface']);
 const isSystemKind = (k: string) => (SYSTEM_KINDS as readonly string[]).includes(k);
 const isKnownKind = (k: string) => isSystemKind(k) || isClassLevel(k) || k === 'block';
 
@@ -16,7 +18,7 @@ function usualChild(parent: NodeKind, child: NodeKind): boolean {
     case 'layer':
     case 'module': return child === 'module' || child === 'block' || isClassLevel(child);
     case 'block': return child === 'block' || isClassLevel(child);
-    default: return false;
+    default: return MEMBER_HOSTS.has(parent) && child === 'function';
   }
 }
 
@@ -62,8 +64,13 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
       parentKind = parent.kind;
       const cycle = findCycle(n.id);
       if (cycle) return err(`parent cycle: ${cycle.join(' -> ')}`, n.id);
-      if (isClassLevel(parent.kind)) {
-        return err(`node '${n.id}' cannot be inside ${parent.kind} '${pid}': class-level nodes cannot have children`, n.id);
+      if (isClassLevel(parent.kind) && !(n.kind === 'function' && MEMBER_HOSTS.has(parent.kind))) {
+        return err(
+          MEMBER_HOSTS.has(parent.kind)
+            ? `node '${n.id}' cannot be inside ${parent.kind} '${pid}': only functions (its methods) can be`
+            : `node '${n.id}' cannot be inside ${parent.kind} '${pid}': class-level nodes cannot have children`,
+          n.id,
+        );
       }
     }
     if (parentKind && isKnownKind(n.kind) && isKnownKind(parentKind) && !usualChild(parentKind, n.kind)) {

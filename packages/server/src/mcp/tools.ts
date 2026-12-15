@@ -282,7 +282,7 @@ export function registerTools(server: McpServer, ws: Workspace): void {
     + 'one full sentence of what happens and why, naming the data passed. '
     + 'Steps are numbered automatically. Statuses: '
     + 'proposed, approved, in-progress, done, missing, removed, existing. Place nodes into the architecture map with '
-    + 'parentId "arch:<mapNodeId>" or nest them under a graph node id. Returns the new revision, warnings and rule violations.',
+    + 'parentId "arch:<mapNodeId>" or nest them under a graph node id (a function may sit inside its class, interface or trait as a method). Returns the new revision, warnings and rule violations.',
     { chatId, baseRevision, ops },
     async (a) => {
       const { actor, graphId } = await graphCtx(a.chatId);
