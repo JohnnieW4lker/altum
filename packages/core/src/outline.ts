@@ -143,3 +143,67 @@ export function renderOutline(opts: {
   }
   return lines.join('\n');
 }
+
+/** Above this many nodes `graph_get` returns the summary unless the full outline is asked for. */
+export const SUMMARY_NODE_LIMIT = 60;
+
+/**
+ * A short read of a big graph: per architecture element the nodes placed in it (name, id, status counts), every flow
+ * with its cases as step-id paths, and rule violations; no descriptions. Use `rootNodeId` or the full outline for detail.
+ */
+export function renderSummary(opts: { map?: ArchitectureMap; graph: BranchGraph; violations?: Violation[] }): string {
+  const { map, graph } = opts;
+  const { done, total } = progress(graph);
+  const nodes = Object.values(graph.nodes);
+  const lines = [
+    `Branch ${graph.branch} · rev ${graph.revision} · ${done}/${total} done · summary of ${nodes.length} nodes`,
+    'For descriptions and edges: graph_get with format "outline", or rootNodeId for one node and its children.',
+  ];
+  // nearest architecture element of each node (through graph parents)
+  const placeOf = (n: GNode): string => {
+    const seen = new Set<string>();
+    let cur: string | null = n.parentId;
+    while (cur !== null && !cur.startsWith(ARCH_PREFIX) && Object.hasOwn(graph.nodes, cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = graph.nodes[cur].parentId;
+    }
+    return cur !== null && cur.startsWith(ARCH_PREFIX) ? cur.slice(ARCH_PREFIX.length) : '';
+  };
+  const placeName = (id: string): string => {
+    if (id === '') return 'Not placed in the architecture';
+    if (!map || !Object.hasOwn(map.nodes, id)) return `arch:${id}`;
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    for (let cur: string | null = id; cur !== null && Object.hasOwn(map.nodes, cur) && !seen.has(cur); cur = map.nodes[cur].parentId) {
+      seen.add(cur);
+      chain.unshift(map.nodes[cur].name);
+    }
+    return `${chain.join(' › ')} [arch:${id}]`;
+  };
+  const groups = new Map<string, GNode[]>();
+  for (const n of nodes) groups.set(placeOf(n), [...(groups.get(placeOf(n)) ?? []), n]);
+  lines.push('Placement:');
+  for (const [place, list] of [...groups.entries()].sort(([a], [b]) => placeName(a).localeCompare(placeName(b)))) {
+    const counts = new Map<string, number>();
+    for (const n of list) counts.set(n.status, (counts.get(n.status) ?? 0) + 1);
+    const stat = [...counts.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([s, c]) => `${c} ${s}`).join(', ');
+    lines.push(`  ${placeName(place)}: ${stat}`);
+    lines.push(`    ${list.sort(byName).map((n) => `${n.name} [${n.id}]`).join(', ')}`);
+  }
+  const flows = flowSteps(graph);
+  if (flows.length > 0) {
+    lines.push('Flows:');
+    for (const f of flows) {
+      lines.push(`  ${f.name} (${f.steps.length} steps)`);
+      for (const c of f.cases) {
+        const path = c.stepIds.map((id, i) => `${i + 1} ${id}`).join(' → ');
+        lines.push(f.cases.length > 1 ? `    Case "${c.name}": ${path}` : `    ${path}`);
+      }
+    }
+  }
+  if (opts.violations?.length) {
+    lines.push('Rule violations:');
+    for (const v of opts.violations) lines.push(`  ${v.message}`);
+  }
+  return lines.join('\n');
+}

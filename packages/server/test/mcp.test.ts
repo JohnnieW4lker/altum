@@ -159,6 +159,21 @@ describe('mcp', () => {
     expect((await call('graph_get', { chatId })).text).not.toContain('⚠');
   });
 
+  it('graph_get gives a summary on request and by default for big graphs', async () => {
+    const chatId = await designed();
+    const small = (await call('graph_get', { chatId, format: 'summary' })).text;
+    expect(small).toMatch(/summary of \d+ nodes/);
+    expect(small).toContain('Placement:');
+    expect((await call('graph_get', { chatId })).text).not.toContain('Placement:');
+    const graphId = (await ws.graphForChat(chatId))!.id;
+    const many = Array.from({ length: 61 }, (_, i) => op.add({ id: `n${i}`, kind: 'class', name: `N${i}`, parentId: 'arch:domain' }));
+    await ws.applyGraph(graphId, 'user', 1, many);
+    const big = (await call('graph_get', { chatId })).text;
+    expect(big).toContain('Placement:');
+    expect(big).toContain('N0 [n0]');
+    expect((await call('graph_get', { chatId, format: 'outline' })).text).not.toContain('Placement:');
+  });
+
   it('graph_changes lists edits by others and marks them seen for graph_get', async () => {
     const chatId = await designed();
     await call('graph_get', { chatId });

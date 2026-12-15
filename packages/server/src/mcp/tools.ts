@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { renderOutline, summarizeChanges } from '@altum/core';
+import { SUMMARY_NODE_LIMIT, renderOutline, renderSummary, summarizeChanges } from '@altum/core';
 import type { Actor, BranchGraph, Op, Violation } from '@altum/core';
 import { UserError } from '../errors.js';
 import type { Chat, Workspace, WriteResult } from '../workspace.js';
@@ -200,9 +200,12 @@ export function registerTools(server: McpServer, ws: Workspace): void {
   tool('graph_get',
     "Read this branch's design graph. Starts with a note listing changes the user (or other agents) made since your last "
     + 'read (in JSON: the unseenChanges field): follow them. The outline shows the architecture map frame with the graph placed inside it, statuses, edges '
-    + 'and rule violations. Pass rootNodeId to read only one node and its descendants, with full descriptions.',
+    + 'and rule violations. Pass rootNodeId to read only one node and its descendants, with full descriptions. '
+    + `Graphs over ${SUMMARY_NODE_LIMIT} nodes return a summary (placement, flows and cases, violations) unless format is "outline".`,
     {
-      chatId, format,
+      chatId,
+      format: z.enum(['outline', 'summary', 'json']).optional()
+        .describe('"outline": indented text with descriptions. "summary": placement, flows and cases only (the default for big graphs). "json": full structured data.'),
       rootNodeId: z.string().optional().describe('Only return this node, its descendants and the edges among them.'),
     },
     async (a) => {
@@ -214,7 +217,9 @@ export function registerTools(server: McpServer, ws: Workspace): void {
         : '';
       if (a.rootNodeId === undefined) {
         const { layout: _l, seen: _s, ...rest } = graph;
-        return note + (a.format === 'json' ? json({ ...rest, violations, unseenChanges: unseen }) : renderOutline({ map, graph, violations }));
+        if (a.format === 'json') return note + json({ ...rest, violations, unseenChanges: unseen });
+        const summary = a.format === 'summary' || (a.format === undefined && Object.keys(graph.nodes).length > SUMMARY_NODE_LIMIT);
+        return note + (summary ? renderSummary({ map, graph, violations }) : renderOutline({ map, graph, violations }));
       }
       const rootId = a.rootNodeId;
       if (!Object.hasOwn(graph.nodes, rootId)) throw new UserError(`Unknown node ${rootId}`);
