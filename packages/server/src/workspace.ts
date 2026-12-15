@@ -6,6 +6,7 @@ import type {
   Actor, ArchitectureMap, BranchGraph, ChangeRecord, Doc, DocBase, DocType, Issue, Op, Violation,
 } from '@altum/core';
 import { TypedEmitter } from './events.js';
+import { checkoutFor, drift, repoInfo, snippet, type Drift, type RepoInfo, type Snippet } from './code.js';
 import { UserError } from './errors.js';
 import { branchExists, resolveRepo } from './git.js';
 import { newChatId, newGraphId, projectSlug } from './ids.js';
@@ -341,6 +342,28 @@ export class Workspace {
   }
 
   // ---------------------------------------------------------------- any doc
+
+  /** The graph and the folder its branch's files live in (its worktree, else the project root). */
+  private async graphCheckout(graphId: string): Promise<{ dir: string; graph: BranchGraph }> {
+    await this.store.graphProject(graphId);
+    const graph = await this.store.loadGraph(graphId);
+    const project = await this.store.requireProject(graph.projectId);
+    return { dir: await checkoutFor(project.root, graph.branch), graph };
+  }
+
+  async codeSnippet(graphId: string, ref: string): Promise<Snippet> {
+    return snippet((await this.graphCheckout(graphId)).dir, ref);
+  }
+
+  async repoInfo(graphId: string): Promise<RepoInfo> {
+    const { dir, graph } = await this.graphCheckout(graphId);
+    return repoInfo(dir, graph.branch);
+  }
+
+  async drift(graphId: string): Promise<Drift> {
+    const { dir, graph } = await this.graphCheckout(graphId);
+    return drift(dir, graph, await this.store.readHistory(graph, 0));
+  }
 
   async history(docType: DocType, docId: string, sinceRevision?: number): Promise<ChangeRecord[]> {
     return this.store.readHistory(await this.loadDoc(docType, docId), sinceRevision);

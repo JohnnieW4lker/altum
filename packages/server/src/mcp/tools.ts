@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { driftNote } from '../code.js';
 import { SUMMARY_NODE_LIMIT, renderOutline, renderSummary, summarizeChanges } from '@altum/core';
 import type { Actor, BranchGraph, Op, Violation } from '@altum/core';
 import { UserError } from '../errors.js';
@@ -212,9 +213,12 @@ export function registerTools(server: McpServer, ws: Workspace): void {
       const { actor, graphId } = await graphCtx(a.chatId);
       const { graph, map, violations, unseen } = await ws.getGraph(graphId, actor);
       // JSON callers get the unseen records as a field; a text banner would break JSON.parse.
-      const note = unseen.length > 0 && a.format !== 'json'
+      let note = unseen.length > 0 && a.format !== 'json'
         ? `⚠ ${unseen.length} change(s) by others since your last read:\n${summarizeChanges(unseen, graph)}\n\n`
         : '';
+      if (a.format !== 'json') {
+        try { note += driftNote(await ws.drift(graphId)); } catch { /* drift is advisory: never fail the read */ }
+      }
       if (a.rootNodeId === undefined) {
         const { layout: _l, seen: _s, ...rest } = graph;
         if (a.format === 'json') return note + json({ ...rest, violations, unseenChanges: unseen });

@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { DocType, Op } from '@altum/core';
 import type { z } from 'zod';
+import { UserError } from '../errors.js';
 import type { Workspace } from '../workspace.js';
 import {
   deleteBodySchema, layoutBodySchema, promoteBodySchema, seenBodySchema, stateBodySchema, styleBodySchema, writeBodySchema,
@@ -50,6 +51,14 @@ export function registerRest(app: FastifyInstance, ws: Workspace, version: strin
     const b = parse(deleteBodySchema, req.body);
     return ws.deleteInGraph(p(req).gid, 'user', b.baseRevision, b.ids, b.childMode);
   });
+  // read-only code access for the graph's branch: a preview around a codeRef, repo links, and design/code drift
+  app.get('/api/graphs/:gid/code', (req) => {
+    const ref = q(req).ref;
+    if (ref === undefined || ref.trim() === '') throw new UserError('ref is required');
+    return ws.codeSnippet(p(req).gid, ref);
+  });
+  app.get('/api/graphs/:gid/repo', (req) => ws.repoInfo(p(req).gid));
+  app.get('/api/graphs/:gid/drift', (req) => ws.drift(p(req).gid));
   app.post('/api/graphs/:gid/promote', (req) => ws.promote(p(req).gid, 'user', parse(promoteBodySchema, req.body).nodeIds));
   app.post('/api/graphs/:gid/state', async (req, reply) => {
     await ws.setGraphState(p(req).gid, parse(stateBodySchema, req.body).state);
