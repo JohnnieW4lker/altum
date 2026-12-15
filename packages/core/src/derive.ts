@@ -1,4 +1,4 @@
-import { CLASS_KINDS } from './model.js';
+import { CLASS_KINDS, afterIds, normalAfter } from './model.js';
 import type { BranchGraph, Doc, EdgeKind, GEdge, GNode, Op, Status } from './model.js';
 
 const ARCH_PREFIX = 'arch:';
@@ -101,7 +101,21 @@ const letter = (i: number): string => {
   return s;
 };
 
-/** Per flow (sorted by name), its steps in pre-order with computed numbers. Invalid or cyclic `after` = first step. */
+/** How many cases a flow lists at most (paths through joins can multiply). */
+const MAX_CASES = 500;
+
+const commonPrefix = (xs: string[]): string => {
+  let p = xs[0] ?? '';
+  for (const x of xs) while (!x.startsWith(p)) p = p.slice(0, -1);
+  return p;
+};
+
+/**
+ * Per flow (sorted by name), its steps in reading order with computed numbers, and its cases. A step's number is its
+ * depth plus one letter per fork passed; a join (a step after several steps) is numbered once all its paths reached
+ * it: one deeper than its deepest parent, with the letters its parents share. Invalid `after` ids are ignored; a step
+ * on an `after` cycle is a first step.
+ */
 export function flowSteps(doc: Doc): FlowInfo[] {
   const byFlow = new Map<string, GEdge[]>();
   for (const e of Object.values(doc.edges)) {
@@ -114,43 +128,72 @@ export function flowSteps(doc: Doc): FlowInfo[] {
   for (const name of [...byFlow.keys()].sort(cmp)) {
     const edges = byFlow.get(name)!;
     const ids = new Set(edges.map((e) => e.id));
-    const validAfter = (e: GEdge): string | undefined => (e.after !== undefined && ids.has(e.after) ? e.after : undefined);
-    // steps on an `after` cycle become first steps
-    const parentOf = new Map<string, string | undefined>();
-    for (const e of edges) {
-      const seen = new Set<string>([e.id]);
-      let cur: string | undefined = validAfter(e);
-      let cyclic = false;
-      while (cur !== undefined) {
-        if (seen.has(cur)) { cyclic = cur === e.id; break; }
-        seen.add(cur);
-        cur = validAfter(doc.edges[cur]);
+    const validAfter = (e: GEdge): string[] => [...new Set(afterIds(e).filter((id) => ids.has(id) && id !== e.id))];
+    const onCycle = (e: GEdge): boolean => {
+      const seen = new Set<string>();
+      const stack = validAfter(e);
+      while (stack.length > 0) {
+        const id = stack.pop()!;
+        if (id === e.id) return true;
+        if (!seen.has(id)) { seen.add(id); stack.push(...validAfter(doc.edges[id])); }
       }
-      parentOf.set(e.id, cyclic ? undefined : validAfter(e));
-    }
+      return false;
+    };
+    const parentsOf = new Map(edges.map((e) => [e.id, onCycle(e) ? [] : validAfter(e)]));
     const kids = new Map<string | undefined, GEdge[]>();
     for (const e of edges) {
-      const p = parentOf.get(e.id);
-      let list = kids.get(p);
-      if (!list) kids.set(p, (list = []));
-      list.push(e);
+      const ps = parentsOf.get(e.id)!;
+      for (const p of ps.length > 0 ? ps : [undefined]) {
+        let list = kids.get(p);
+        if (!list) kids.set(p, (list = []));
+        list.push(e);
+      }
     }
+    for (const list of kids.values()) list.sort((a, b) => cmp(a.id, b.id));
+
     const steps: FlowStep[] = [];
-    const cases: FlowCase[] = [];
-    // path: step ids from the first step; names: one part per fork passed (its when, else its number)
-    const walk = (parent: string | undefined, depth: number, letters: string, path: string[], names: string[]): void => {
-      const sibs = (kids.get(parent) ?? []).filter((e) => !path.includes(e.id)).sort((a, b) => cmp(a.id, b.id));
+    const placed = new Map<string, { depth: number; letters: string }>();
+    const arrived = new Map<string, number>();
+    const visit = (e: GEdge, depth: number, letters: string): void => {
+      placed.set(e.id, { depth, letters });
+      steps.push({ edge: e, number: `${depth}${letters}`, depth });
+      descend(kids.get(e.id) ?? [], depth + 1, letters);
+    };
+    const descend = (sibs: GEdge[], depth: number, letters: string): void => {
       sibs.forEach((e, i) => {
-        const l = letters + (sibs.length > 1 ? letter(i) : '');
-        const number = `${depth}${l}`;
-        steps.push({ edge: e, number, depth });
-        const p = [...path, e.id];
-        const n = sibs.length > 1 ? [...names, e.when?.trim() || number] : names;
-        if ((kids.get(e.id) ?? []).every((k) => p.includes(k.id))) cases.push({ id: e.id, name: n.length > 0 ? n.join(' › ') : name, stepIds: p });
-        else walk(e.id, depth + 1, l, p, n);
+        const ps = parentsOf.get(e.id)!;
+        if (ps.length < 2) { visit(e, depth, letters + (sibs.length > 1 ? letter(i) : '')); return; }
+        const n = (arrived.get(e.id) ?? 0) + 1;
+        arrived.set(e.id, n);
+        if (n < ps.length) return; // a join waits for all its paths
+        const from = ps.map((p) => placed.get(p)!);
+        visit(e, Math.max(...from.map((x) => x.depth)) + 1, commonPrefix(from.map((x) => x.letters)));
       });
     };
-    walk(undefined, 1, '', [], []);
+    descend(kids.get(undefined) ?? [], 1, '');
+
+    // cases: every path from a first step to an end, named by the `when` of each fork it takes
+    const numberOf = (id: string): string => { const x = placed.get(id); return x === undefined ? '' : `${x.depth}${x.letters}`; };
+    const found: { name: string; stepIds: string[]; forks: string[] }[] = [];
+    const walk = (sibs: GEdge[], path: string[], names: string[], forks: string[]): void => {
+      for (const e of sibs) {
+        if (found.length >= MAX_CASES) return;
+        const fork = sibs.length > 1;
+        const p = [...path, e.id];
+        const n = fork ? [...names, e.when?.trim() || numberOf(e.id)] : names;
+        const f = fork ? [...forks, e.id] : forks;
+        const next = kids.get(e.id) ?? [];
+        if (next.length === 0) found.push({ name: n.length > 0 ? n.join(' › ') : name, stepIds: p, forks: f });
+        else walk(next, p, n, f);
+      }
+    };
+    walk(kids.get(undefined) ?? [], [], [], []);
+    const leafCount = new Map<string, number>();
+    for (const c of found) leafCount.set(c.stepIds.at(-1)!, (leafCount.get(c.stepIds.at(-1)!) ?? 0) + 1);
+    const cases: FlowCase[] = found.map((c) => {
+      const leaf = c.stepIds.at(-1)!;
+      return { id: leafCount.get(leaf) === 1 ? leaf : [leaf, ...c.forks].join('~'), name: c.name, stepIds: c.stepIds };
+    });
     out.push({ name, steps, cases });
   }
   return out;
@@ -174,34 +217,27 @@ export function nextAfter(doc: Doc, flow: string, fromNodeId: string): string | 
 export function relinkStepsOps(doc: Doc, removed: ReadonlySet<string>): Op[] {
   const ops: Op[] = [];
   for (const e of Object.values(doc.edges).sort((a, b) => cmp(a.id, b.id))) {
-    if (removed.has(e.id) || !isFlowEdge(e) || e.after === undefined || !removed.has(e.after)) continue;
+    if (removed.has(e.id) || !isFlowEdge(e) || !afterIds(e).some((id) => removed.has(id))) continue;
+    // replace each removed step by the surviving steps it followed, through any chain of removed ones
+    const keep: string[] = [];
     const seen = new Set<string>([e.id]);
-    let cur: string | undefined = e.after;
-    while (cur !== undefined && removed.has(cur) && !seen.has(cur) && Object.hasOwn(doc.edges, cur)) {
-      seen.add(cur);
-      cur = doc.edges[cur].after;
+    const stack = [...afterIds(e)].reverse();
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      if (seen.has(id) || !Object.hasOwn(doc.edges, id)) continue;
+      seen.add(id);
+      const t = doc.edges[id];
+      if (removed.has(id)) stack.push(...[...afterIds(t)].reverse());
+      else if (isFlowEdge(t) && t.flow === e.flow) keep.push(id);
     }
-    const t = cur !== undefined && !removed.has(cur) && !seen.has(cur) && Object.hasOwn(doc.edges, cur) ? doc.edges[cur] : undefined;
-    const ok = t !== undefined && isFlowEdge(t) && t.flow === e.flow;
-    ops.push({ op: 'updateEdge', id: e.id, set: { after: ok ? t.id : null } });
+    ops.push({ op: 'updateEdge', id: e.id, set: { after: normalAfter(keep) ?? null } });
   }
   return ops;
 }
 
-/** Re-link every follower to the removed step's `after` (null when none), then remove the step. */
+/** Re-link every follower to the removed step's `after` (none when it had none), then remove the step. */
 export function removeStepOps(doc: Doc, edgeId: string): Op[] {
-  const removed = doc.edges[edgeId];
-  const ops: Op[] = [];
-  if (removed) {
-    for (const e of Object.values(doc.edges).sort((a, b) => cmp(a.id, b.id))) {
-      if (e.id !== edgeId && isFlowEdge(e) && e.after === edgeId) {
-        const t = removed.after !== undefined && removed.after !== e.id && Object.hasOwn(doc.edges, removed.after)
-          ? doc.edges[removed.after] : undefined;
-        const ok = t !== undefined && isFlowEdge(t) && t.flow === e.flow;
-        ops.push({ op: 'updateEdge', id: e.id, set: { after: ok ? removed.after! : null } });
-      }
-    }
-  }
+  const ops = Object.hasOwn(doc.edges, edgeId) ? relinkStepsOps(doc, new Set([edgeId])) : [];
   ops.push({ op: 'removeEdge', id: edgeId });
   return ops;
 }

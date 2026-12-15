@@ -1,6 +1,7 @@
 import type {
   Actor, ArchitectureMap, ChangeEntry, ChangeRecord, Doc, EdgeInput, GEdge, GNode, Issue, NodeInput, Op,
 } from './model.js';
+import { normalAfter } from './model.js';
 import { validateDoc } from './validate.js';
 
 export class OpError extends Error {
@@ -97,6 +98,7 @@ export function applyOps<D extends Doc>(
           status: 'proposed', ...structuredClone(input), id, createdBy: actor, updatedBy: actor, updatedRev: rev,
         };
         if (typeof edge.flow === 'string') edge.flow = edge.flow.trim();
+        if (Array.isArray(edge.after)) { const a = normalAfter(edge.after); if (a === undefined) delete edge.after; else edge.after = a; }
         result.edges[id] = edge;
         changes.push({ target: 'edge', id, action: 'add', fields: [], after: structuredClone(edge) });
         break;
@@ -105,7 +107,8 @@ export function applyOps<D extends Doc>(
         if (!has(result.edges, op.id)) fail(`edge '${op.id}' not found`);
         const edge = result.edges[op.id]!;
         const before = structuredClone(edge);
-        const set = typeof op.set.flow === 'string' ? { ...op.set, flow: op.set.flow.trim() } : op.set;
+        let set = typeof op.set.flow === 'string' ? { ...op.set, flow: op.set.flow.trim() } : op.set;
+        if (Array.isArray(set.after)) set = { ...set, after: normalAfter(set.after) ?? null };
         const fields = patch(edge, set, EDGE_PATCH_KEYS, fail);
         if (fields.length === 0) break;
         edge.updatedBy = actor; edge.updatedRev = rev;

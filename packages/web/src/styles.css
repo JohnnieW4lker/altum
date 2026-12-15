@@ -427,3 +427,8 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
  */
 .react-flow__edges > svg { z-index: 0 !important; }
 .react-flow__edgelabel-renderer { z-index: 999; }
+
+/* side panel: the extra steps a join follows */
+.sp-joins { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.sp-join { display: inline-flex; align-items: center; gap: 2px; padding: 0 2px 0 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.sp-join button { height: 18px; min-width: 18px; padding: 0 4px; }

@@ -1,5 +1,5 @@
 import {
-  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS,
+  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, afterIds,
   type ArchitectureMap, type Doc, type GEdge, type GNode, type Issue, type NodeKind,
 } from './model.js';
 
@@ -110,36 +110,53 @@ export function validateDoc(doc: Doc, archMap?: ArchitectureMap): Issue[] {
     }
   }
 
-  // flow `after` links: must name another step of the same flow, and must not loop
-  const stepAfterProblem = (e: GEdge): string | undefined => {
-    if (e.after === undefined) return undefined;
-    if (!has(doc.edges, e.after)) return `names missing step '${e.after}'`;
-    const t = doc.edges[e.after];
-    if (t.kind !== 'flow') return `names '${e.after}', which is not a flow step`;
-    if (t.flow !== e.flow) return `names '${e.after}', a step of another flow`;
+  // flow `after` links: each must name another step of the same flow, and must not loop
+  const afterProblem = (e: GEdge, id: string): string | undefined => {
+    if (!has(doc.edges, id)) return `names missing step '${id}'`;
+    const t = doc.edges[id];
+    if (t.kind !== 'flow') return `names '${id}', which is not a flow step`;
+    if (t.flow !== e.flow) return `names '${id}', a step of another flow`;
     return undefined;
   };
+  const validAfter = (e: GEdge): string[] => afterIds(e).filter((id) => afterProblem(e, id) === undefined);
   for (const e of Object.values(doc.edges)) {
-    if (e.kind !== 'flow' || e.after === undefined) continue;
-    const problem = stepAfterProblem(e);
-    if (problem) { warn(`flow step '${e.id}' has 'after' that ${problem}; treated as a first step`, e.id); continue; }
-    const seen = new Set<string>([e.id]);
-    let cur: GEdge | undefined = doc.edges[e.after];
-    while (cur && !seen.has(cur.id) && cur.after !== undefined && !stepAfterProblem(cur)) { seen.add(cur.id); cur = doc.edges[cur.after]; }
-    if (cur && cur.id === e.id) warn(`flow step '${e.id}' is part of an 'after' cycle; treated as a first step`, e.id);
+    if (e.kind !== 'flow') continue;
+    if (Array.isArray(e.after) && (e.after.length < 2 || e.after.some((x) => typeof x !== 'string'))) {
+      err(`flow step '${e.id}' has a malformed 'after' list`, e.id);
+      continue;
+    }
+    for (const id of afterIds(e)) {
+      const problem = afterProblem(e, id);
+      if (problem) warn(`flow step '${e.id}' has 'after' that ${problem}; treated as a first step`, e.id);
+    }
+    // reaches itself through its `after` links: part of a cycle
+    const seen = new Set<string>();
+    const stack = validAfter(e);
+    let cyclic = false;
+    while (stack.length > 0 && !cyclic) {
+      const id = stack.pop()!;
+      if (id === e.id) cyclic = true;
+      else if (!seen.has(id)) { seen.add(id); stack.push(...validAfter(doc.edges[id])); }
+    }
+    if (cyclic) warn(`flow step '${e.id}' is part of an 'after' cycle; treated as a first step`, e.id);
   }
   // a fork (several steps of one flow after the same step, or several first steps) starts one case per step: its
   // `when` names the case
   const forks = new Map<string, GEdge[]>();
   for (const e of Object.values(doc.edges)) {
     if (e.kind !== 'flow' || typeof e.flow !== 'string' || e.flow === '') continue;
-    const key = `${e.flow}\u0000${stepAfterProblem(e) === undefined ? e.after ?? '' : ''}`;
-    forks.set(key, [...(forks.get(key) ?? []), e]);
+    const parents = validAfter(e);
+    for (const p of parents.length > 0 ? parents : ['']) {
+      const key = `${e.flow}\u0000${p}`;
+      forks.set(key, [...(forks.get(key) ?? []), e]);
+    }
   }
+  const unnamed = new Set<string>();
   for (const sibs of forks.values()) {
     if (sibs.length < 2) continue;
-    for (const e of sibs) if (!e.when?.trim()) warn(`flow step '${e.id}' forks without 'when': name the case it starts`, e.id);
+    for (const e of sibs) if (!e.when?.trim()) unnamed.add(e.id);
   }
+  for (const id of [...unnamed].sort()) warn(`flow step '${id}' forks without 'when': name the case it starts`, id);
 
   // Rule targets are bare map ids; warning (not error) so removing a map node never blocks later map edits.
   if (isMap) {

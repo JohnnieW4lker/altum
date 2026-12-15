@@ -324,6 +324,25 @@ describe('SidePanel flow step', () => {
     expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's3', set: { when: null } }]);
   });
 
+  it('a step can also follow more steps (a join), and drop them again', async () => {
+    const onApply = apply();
+    const g2 = mkGraph(
+      [{ id: 'A', kind: 'class', name: 'A' }, { id: 'B', kind: 'class', name: 'B' }],
+      [
+        { id: 's1', from: 'A', to: 'B', kind: 'flow', flow: 'checkout', label: 'place' },
+        { id: 's2', from: 'B', to: 'A', kind: 'flow', flow: 'checkout', label: 'card', after: 's1', when: 'card' },
+        { id: 's3', from: 'B', to: 'A', kind: 'flow', flow: 'checkout', label: 'invoice', after: 's1', when: 'invoice' },
+        { id: 's4', from: 'A', to: 'B', kind: 'flow', flow: 'checkout', label: 'ship', after: ['s2', 's3'] },
+      ],
+    );
+    render(<SidePanel edge={g2.edges.s4} doc={g2} onApply={onApply} />);
+    expect((screen.getByLabelText('Follows') as HTMLSelectElement).value).toBe('s2');
+    await userEvent.click(screen.getByRole('button', { name: 'Stop following s3' }));
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's4', set: { after: 's2' } }]);
+    await userEvent.selectOptions(screen.getByLabelText('Also follows'), 's1');
+    expect(onApply).toHaveBeenLastCalledWith([{ op: 'updateEdge', id: 's4', set: { after: ['s2', 's3', 's1'] } }]);
+  });
+
   it('moving a step to another flow re-links its followers in the same write', async () => {
     const onApply = apply();
     render(<SidePanel edge={fg.edges.s2} doc={fg} onApply={onApply} />);

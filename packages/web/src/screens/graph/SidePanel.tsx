@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, effectiveStatus, flowSteps, isFlowEdge, nextAfter, removeStepOps,
+  CLASS_KINDS, EDGE_KINDS, STATUSES, SYSTEM_KINDS, afterIds, effectiveStatus, flowSteps, isFlowEdge, nextAfter, normalAfter, removeStepOps,
   type ArchitectureMap, type BranchGraph, type ChangeRecord, type Details, type GEdge, type GNode, type Op,
 } from '@altum/core';
 import { api } from '../../api';
@@ -377,7 +377,7 @@ function EdgePanel({ edge, doc, flow: pickedFlow = null, onApply, onDelete, onCl
     const own = new Set([edge.id]);
     for (let grew = true; grew;) {
       grew = false;
-      for (const s of steps) if (s.edge.after !== undefined && own.has(s.edge.after) && !own.has(s.edge.id)) { own.add(s.edge.id); grew = true; }
+      for (const s of steps) if (afterIds(s.edge).some((id) => own.has(id)) && !own.has(s.edge.id)) { own.add(s.edge.id); grew = true; }
     }
     return [
       { value: '', label: '(none, first step)' },
@@ -392,7 +392,33 @@ function EdgePanel({ edge, doc, flow: pickedFlow = null, onApply, onDelete, onCl
       {isStep && (
         <>
           <TextField label="Condition" value={edge.when ?? ''} commit={(text) => set({ when: text.trim() === '' ? null : text.trim() })} />
-          <SelectField label="Follows" value={edge.after ?? ''} options={follows} onChange={(v) => { void set({ after: v === '' ? null : v }); }} />
+          <SelectField
+            label="Follows" value={afterIds(edge)[0] ?? ''} options={follows}
+            onChange={(v) => { void set({ after: v === '' ? null : normalAfter([v, ...afterIds(edge).slice(1)]) ?? null }); }}
+          />
+          {afterIds(edge).length > 0 && (
+            <div className="sp-field">
+              <label htmlFor="sp-also-follows" title="A join: the paths ending at these steps continue through this step">Also follows</label>
+              <div className="sp-joins">
+                {afterIds(edge).slice(1).map((id) => (
+                  <span key={id} className="sp-join">
+                    {follows.find((o) => o.value === id)?.label ?? id}
+                    <button
+                      type="button" className="ghost" aria-label={`Stop following ${id}`}
+                      onClick={() => { void set({ after: normalAfter(afterIds(edge).filter((x) => x !== id)) ?? null }); }}
+                    >×</button>
+                  </span>
+                ))}
+                <select
+                  id="sp-also-follows" value=""
+                  onChange={(ev) => { if (ev.target.value !== '') void set({ after: normalAfter([...afterIds(edge), ev.target.value]) ?? null }); }}
+                >
+                  <option value="">Add a step to join…</option>
+                  {follows.filter((o) => o.value !== '' && !afterIds(edge).includes(o.value)).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </select>
+              </div>
+            </div>
+          )}
         </>
       )}
       <TextField label="Example data" value={edge.example ?? ''} commit={(text) => set({ example: text.trim() === '' ? null : text.trim() })} />

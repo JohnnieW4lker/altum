@@ -47,14 +47,17 @@ const nodePatch = z.object({
   paths: z.array(str).nullable().optional(), rules: z.array(rule).nullable().optional(),
 }).strict();
 
+/** A flow step's previous step, or several (a join where paths of the flow come back together). */
+const afterRef = z.union([str, z.array(str).min(1)]);
+
 export const edgeInput = z.object({
   id: elementId.optional(), from: str, to: str, kind: edgeKind, label: stepLabel.optional(), status: status.optional(),
-  flow: str.optional(), after: str.optional(), when: str.optional(), example: edgeExample.optional(),
+  flow: str.optional(), after: afterRef.optional(), when: str.optional(), example: edgeExample.optional(),
 }).strict();
 
 const edgePatch = z.object({
   kind: edgeKind.optional(), label: stepLabel.nullable().optional(), status: status.optional(),
-  flow: str.nullable().optional(), after: str.nullable().optional(), when: str.nullable().optional(),
+  flow: str.nullable().optional(), after: afterRef.nullable().optional(), when: str.nullable().optional(),
   example: edgeExample.nullable().optional(),
 }).strict();
 

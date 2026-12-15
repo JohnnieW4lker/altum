@@ -26,7 +26,8 @@ export interface GNode {
 export interface GEdge {
   id: string; from: string; to: string;   // endpoints may be `arch:<mapId>` in graphs
   kind: EdgeKind; label?: string; status: Status;
-  flow?: string; after?: string; when?: string;   // only on kind 'flow' (a flow step)
+  /** only on kind 'flow' (a flow step); `after` names the previous step, or several for a join of paths */
+  flow?: string; after?: string | string[]; when?: string;
   /** A short sample of what passes along this edge, e.g. `variant SKU-123 → template #45`. */
   example?: string;
   createdBy: Actor; updatedBy: Actor; updatedRev: number;
@@ -69,3 +70,14 @@ export interface ChangeEntry {           // one element-level change inside a re
 export interface ChangeRecord { revision: number; actor: Actor; at: string /*ISO*/; changes: ChangeEntry[] }
 
 export interface Issue { level: 'error' | 'warning'; message: string; opIndex?: number; elementId?: string }
+
+/** The steps a flow step follows: none, one, or several when it joins paths back together. */
+export const afterIds = (e: { after?: string | string[] }): string[] =>
+  e.after === undefined ? [] : Array.isArray(e.after) ? e.after : [e.after];
+
+/** Canonical `after`: duplicates dropped, one id stored as a string, none as absent. */
+export function normalAfter(v: string | string[] | undefined): string | string[] | undefined {
+  if (!Array.isArray(v)) return v;
+  const ids = [...new Set(v)];
+  return ids.length === 0 ? undefined : ids.length === 1 ? ids[0] : ids;
+}

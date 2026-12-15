@@ -299,10 +299,10 @@ function flowMode(
   const picked = selected !== null ? flows.find((f) => f.name === selected) : undefined;
   const cases = picked !== undefined && picked.cases.length > 1 ? picked.cases : [];
   const theCase = cases.find((c) => c.id === flowCase);
-  // one case: its steps only, each numbered by its depth
+  // one case: its steps only, each numbered by its position on the path
   const shown = picked === undefined ? flows : theCase === undefined ? [picked] : [{
     ...picked,
-    steps: picked.steps.filter((st) => theCase.stepIds.includes(st.edge.id)).map((st) => ({ ...st, number: String(st.depth) })),
+    steps: picked.steps.filter((st) => theCase.stepIds.includes(st.edge.id)).map((st) => ({ ...st, number: String(theCase.stepIds.indexOf(st.edge.id) + 1) })),
   }];
   const edges: CanvasEdge[] = [];
   const stepsOf = new Map<string, Set<string>>(); // main node → step numbers touching it

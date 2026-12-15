@@ -259,3 +259,48 @@ describe('flow cases in validation and outline', () => {
     expect(renderOutline({ graph: g(step('s1'), step('s2', { after: 's1' })), map: mkMap([]) })).not.toContain('Cases:');
   });
 });
+
+describe('flow joins', () => {
+  const info = (doc: ReturnType<typeof g>) => flowSteps(doc).find((f) => f.name === 'checkout')!;
+  const forkJoin = () => g(
+    step('s1'),
+    step('s2a', { after: 's1', when: 'paid' }), step('s2b', { after: 's1', when: 'invoice' }),
+    step('s3b', { after: 's2b' }),
+    step('s4', { after: ['s2a', 's3b'] }), step('s5', { after: 's4' }),
+  );
+
+  it('numbers a join once, after its last path, one deeper than its deepest parent, with shared letters', () => {
+    expect(numbers(forkJoin())).toEqual([['s1', '1'], ['s2a', '2a'], ['s2b', '2b'], ['s3b', '3b'], ['s4', '4'], ['s5', '5']]);
+  });
+
+  it('cases run through the join; their numbers are path positions', () => {
+    expect(info(forkJoin()).cases).toEqual([
+      { id: 's5~s2a', name: 'paid', stepIds: ['s1', 's2a', 's4', 's5'] },
+      { id: 's5~s2b', name: 'invoice', stepIds: ['s1', 's2b', 's3b', 's4', 's5'] },
+    ]);
+    const text = renderOutline({ graph: forkJoin(), map: mkMap([]) });
+    expect(text).toContain('Case "invoice": 1 s1 → 2 s2b → 3 s3b → 4 s4 → 5 s5');
+  });
+
+  it('stores one after as a string and drops duplicates', () => {
+    const { doc } = applyOps(g(step('s1')), [{ op: 'addEdge', edge: step('s2', { after: ['s1', 's1'] }) }], 'user');
+    expect(doc.edges.s2.after).toBe('s1');
+    const set = applyOps(forkJoin(), [{ op: 'updateEdge', id: 's5', set: { after: ['s4', 's2a', 's4'] } }], 'user').doc;
+    expect(set.edges.s5.after).toEqual(['s4', 's2a']);
+  });
+
+  it('ignores a missing id in a join and survives a cycle through a join', () => {
+    const doc = g(step('s1'), step('s2', { after: ['s1', 'nope'] }), step('s3', { after: ['s2', 's4'] }), step('s4', { after: 's3' }));
+    const warns = validateDoc(doc).filter((i) => i.level === 'warning').map((i) => i.message);
+    expect(warns).toContain(`flow step 's2' has 'after' that names missing step 'nope'; treated as a first step`);
+    expect(warns.some((m) => m.includes("'s3' is part of an 'after' cycle"))).toBe(true);
+    expect(info(doc).steps.map((s) => s.edge.id).sort()).toEqual(['s1', 's2', 's3', 's4']);
+  });
+
+  it('removing a step relinks its followers to every step it followed', () => {
+    const ops = removeStepOps(forkJoin(), 's4');
+    expect(ops).toContainEqual({ op: 'updateEdge', id: 's5', set: { after: ['s2a', 's3b'] } });
+    const doc = applyOps(forkJoin(), removeStepOps(forkJoin(), 's2a'), 'user').doc;
+    expect(doc.edges.s4.after).toEqual(['s1', 's3b']);
+  });
+});
