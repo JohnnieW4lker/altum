@@ -448,3 +448,4 @@ label.legend-row { cursor: pointer; border-radius: 6px; }
 .drift-drawer h3 { margin: 12px 12px 4px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .drift-files { margin: 0; padding: 0 12px 0 28px; font-size: 12px; }
 .drift-files li { margin: 2px 0; }
+.legend-empty-arch { border: 1px dashed var(--line-strong); background: transparent; }

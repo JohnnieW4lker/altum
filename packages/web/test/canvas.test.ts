@@ -317,3 +317,17 @@ describe('functions inside a class', () => {
     expect(nodes.find((n) => n.id === 'builtEdges')).toMatchObject({ kind: 'node', parentId: 'Canvas' });
   });
 });
+
+describe('empty architecture', () => {
+  it('is counted, and left out when asked, keeping elements with nodes or edges and their ancestors', () => {
+    const g = mkGraph([{ id: 'Order', kind: 'class', name: 'Order', parentId: 'arch:orders' }], [
+      { id: 'x', from: 'Order', to: 'arch:infra', kind: 'depends-on' },
+    ]);
+    const all = canvasView(g, map(), []);
+    expect(all.emptyArch).toBe(2); // app, billing
+    expect(all.nodes.some((n) => n.id === 'arch:billing')).toBe(true);
+    const lean = canvasView(g, map(), [], { hideEmptyArch: true });
+    expect(lean.nodes.map((n) => n.id).filter((id) => id.startsWith('arch:')).sort()).toEqual(['arch:domain', 'arch:infra', 'arch:orders']);
+    expect(lean.nodes.find((n) => n.id === 'arch:domain')?.kind).toBe('frame');
+  });
+});

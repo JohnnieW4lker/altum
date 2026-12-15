@@ -8,7 +8,11 @@ import { KindIcon } from '../../ui/KindIcon';
  * Legend and filter: what the cards and lines mean, with a checkbox per class-level kind (and, in flow mode, per
  * role) to hide it. `model` is the unfiltered model, so hidden kinds keep their counts.
  */
-export function Legend({ model, hidden, onToggle }: { model: CanvasModel; hidden: HiddenSet; onToggle: (key: string) => void }) {
+export function Legend({ model, hidden, onToggle, emptyArch }: {
+  model: CanvasModel; hidden: HiddenSet; onToggle: (key: string) => void;
+  /** Architecture elements with nothing of this branch inside: hidden unless shown here. */
+  emptyArch?: { shown: boolean; count: number; onToggle: () => void };
+}) {
   const [open, setOpen] = useState(false);
   const { kinds, roles } = useMemo(() => legendCounts(model), [model]);
   const flows = model.mode === 'flows';
@@ -29,6 +33,13 @@ export function Legend({ model, hidden, onToggle }: { model: CanvasModel; hidden
       {open && (
         <div id="canvas-legend" className="legend-panel" role="group" aria-label="Legend">
           <div className="legend-head">Show</div>
+          {emptyArch !== undefined && emptyArch.count > 0 && (
+            <label className="legend-row">
+              <input type="checkbox" checked={emptyArch.shown} onChange={emptyArch.onToggle} aria-label="Show empty architecture" />
+              <span className="legend-swatch legend-empty-arch" /><span className="legend-text">empty architecture</span>
+              <span className="legend-count">{emptyArch.count}</span>
+            </label>
+          )}
           {shownKinds.length === 0 && <div className="legend-note">No classes yet.</div>}
           {shownKinds.map((k) => row(k, <KindIcon kind={k as NodeKind} />, k.replace('-', ' '), kinds.get(k) ?? 0))}
           {flows && (

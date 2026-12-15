@@ -143,7 +143,7 @@ describe('GraphScreen changes', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'History' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Revision 3' }));
     expect(await screen.findByText('Viewing revision 3 — read-only')).toBeTruthy();
-    await waitFor(() => expect(container.querySelectorAll('.node-card').length).toBe(3)); // Domain frame + Alpha + Gone
+    await waitFor(() => expect(container.querySelectorAll('.node-card').length).toBe(2)); // Alpha + Gone; the empty Domain layer is hidden
     expect(screen.queryByRole('button', { name: 'Add node' })).toBeNull();
     fireEvent.click(screen.getByLabelText('Diff'));
     await waitFor(() => expect(container.querySelectorAll('.node-card.diff-added').length).toBe(1));

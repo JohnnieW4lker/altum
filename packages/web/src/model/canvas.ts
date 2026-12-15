@@ -51,6 +51,8 @@ export interface CanvasModel {
   cases?: { id: string; name: string }[];
   /** the case shown, when one of `cases` is picked: only its steps are drawn, numbered by depth */
   flowCase?: string;
+  /** architecture elements with nothing of this branch inside them (left out with `hideEmptyArch`); absent when none */
+  emptyArch?: number;
 }
 
 /**
@@ -170,6 +172,8 @@ export function canvasView(
     flow?: string | null;
     /** A case (leaf step id, from `cases`) of the picked flow: only its steps are shown, numbered 1..n. */
     flowCase?: string | null;
+    /** Leave out architecture elements with nothing of this branch inside them (the canvas does, unless asked). */
+    hideEmptyArch?: boolean;
     /** Diff view: `graph` carries removed elements as ghosts (`ids`); live steps are numbered without them and a ghost
      *  step gets its number in the viewed revision `old` (none when `old` has no number for it). */
     ghosts?: { ids: ReadonlySet<string>; old: Doc };
@@ -221,7 +225,22 @@ export function canvasView(
     return p;
   };
 
+  // Elements with nothing of this branch inside are left out unless asked for; an element an edge ends at stays.
+  const keepArch = new Set(touched);
+  for (const e of Object.values(graph.edges)) {
+    for (const end of [e.from, e.to]) {
+      if (!end.startsWith(ARCH) || !has(map.nodes, end.slice(ARCH.length))) continue;
+      const seen = new Set<string>();
+      for (let cur: string | null = end.slice(ARCH.length); cur !== null && has(map.nodes, cur) && !seen.has(cur); cur = map.nodes[cur].parentId) {
+        seen.add(cur);
+        keepArch.add(cur);
+      }
+    }
+  }
+  const shownArch = (id: string) => opts.hideEmptyArch !== true || keepArch.has(id);
+  const emptyArch = Object.keys(map.nodes).filter((id) => !keepArch.has(id)).length;
   for (const m of Object.values(map.nodes).sort(byId)) {
+    if (!shownArch(m.id)) continue;
     // The element's map subtree (itself included, cycle-safe), summed.
     const sub = [m.id];
     const inSub = new Set(sub);
@@ -230,7 +249,7 @@ export function canvasView(
     }
     const sum = { done: 0, total: 0 };
     for (const id of sub) { const p = archOf(id); sum.done += p.done; sum.total += p.total; }
-    const hasKids = (mapKids.get(m.id)?.length ?? 0) > 0 || canvasParents.has(ARCH + m.id);
+    const hasKids = (mapKids.get(m.id) ?? []).some(shownArch) || canvasParents.has(ARCH + m.id);
     nodes.push({
       id: ARCH + m.id, kind: hasKids ? 'frame' : 'node',
       parentId: m.parentId !== null && has(map.nodes, m.parentId) ? ARCH + m.parentId : undefined,
@@ -263,9 +282,10 @@ export function canvasView(
         id: e.id, from: e.from, to: e.to, kinds: [e.kind], count: 1, status: e.status,
         violating: violatingIds.has(e.id), ...(e.label !== undefined ? { label: e.label } : {}),
       }));
-    return { nodes, edges, mode: 'relations', flows: [] };
+    return { nodes, edges, mode: 'relations', flows: [], ...(emptyArch > 0 ? { emptyArch } : {}) };
   }
-  return flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null, opts.flowCase ?? null);
+  const model = flowMode(graph, nodes, flows, onCanvas, violatingIds, opts.flow ?? null, opts.flowCase ?? null);
+  return emptyArch > 0 ? { ...model, emptyArch } : model;
 }
 
 /**

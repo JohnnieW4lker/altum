@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, useViewport,
+  Background, Controls, Handle, Position, ReactFlow, ReactFlowProvider, getViewportForBounds, useReactFlow, useViewport,
   type Connection, type Edge, type Node, type NodeProps, type OnNodesChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -55,6 +55,12 @@ export const caseLabel = (name: string, i: number): string => {
   const last = name.split(' › ').at(-1) ?? name;
   return `${i + 1}. ${last.length > 60 ? `${last.slice(0, 59).trimEnd()}…` : last}`;
 };
+
+/** Below this zoom cards switch to their far look and names are hard to read. */
+export const READABLE_ZOOM = 0.45;
+const EMPTY_ARCH_KEY = 'altum.emptyArch';
+/** Zoom used when the whole view would be too small to read. */
+export const START_ZOOM = 0.8;
 
 const withClass = (base: string | undefined, extra: string): { className?: string } => {
   const c = [base, extra].filter(Boolean).join(' ');
@@ -235,10 +241,20 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   const ghosts = useMemo(() => (readOnly && diffBase !== undefined && diffMarks !== undefined
     ? { ids: new Set([...diffMarks].flatMap(([id, m]) => (m === 'removed' ? [id] : []))), old: diffBase }
     : undefined), [readOnly, diffBase, diffMarks]);
+  // Architecture elements with nothing of this branch inside are hidden unless the legend shows them (per browser).
+  const [showEmptyArch, setShowEmptyArch] = useState<boolean>(() => {
+    try { return globalThis.localStorage?.getItem(EMPTY_ARCH_KEY) === '1'; } catch { return false; }
+  });
+  const toggleEmptyArch = useCallback(() => {
+    setShowEmptyArch((v) => {
+      try { globalThis.localStorage?.setItem(EMPTY_ARCH_KEY, v ? '0' : '1'); } catch { /* storage off */ }
+      return !v;
+    });
+  }, []);
   const fullModel = useMemo(
     () => (graph.type === 'architecture' ? mapView(graph, touchedBy ?? {})
-      : canvasView(graph, map, violations, { flow, flowCase, ...(ghosts !== undefined ? { ghosts } : {}) })),
-    [graph, map, violations, touchedBy, flow, flowCase, ghosts],
+      : canvasView(graph, map, violations, { flow, flowCase, hideEmptyArch: !showEmptyArch, ...(ghosts !== undefined ? { ghosts } : {}) })),
+    [graph, map, violations, touchedBy, flow, flowCase, showEmptyArch, ghosts],
   );
   // Kinds (and flow roles) the user hid in the legend; remembered per browser. The map screen shows everything.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(loadHidden);
@@ -530,6 +546,33 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
   // Flow navigator: the shown steps in reading order. With editing, the current step is the selected step; in a
   // read-only view it is kept here (and highlighted like a selection).
   const navList = useMemo(() => (model.mode === 'flows' && !isMap ? navSteps(model) : []), [model, isMap]);
+
+  // Readable start: on first draw and when the shown flow or case changes, fit what is shown; when that leaves the
+  // cards too small to read, centre on the first step at a readable zoom instead. A focus (drill-in) fits itself.
+  const fitKey = `${model.mode === 'flows' ? flow ?? '' : ''}\u0000${model.flowCase ?? ''}`;
+  const lastFit = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ready || focus !== null || isMap || lastFit.current === fitKey) return;
+    lastFit.current = fitKey;
+    const ids = flow !== null && navList.length > 0 ? [...new Set(navList.flatMap((st) => [st.from, st.to]))] : null;
+    const timer = setTimeout(() => {
+      const el = canvasEl.current;
+      const nodes = ids === null ? rf.getNodes() : ids.flatMap((id) => rf.getNode(id) ?? []);
+      if (el === null || nodes.length === 0) return;
+      const box = rf.getNodesBounds(nodes);
+      const fit = getViewportForBounds(box, el.clientWidth, el.clientHeight, 0.1, 1.2, 0.15);
+      if (fit.zoom >= READABLE_ZOOM) { void rf.setViewport(fit, { duration: 300 }); return; }
+      const first = navList[0] !== undefined ? rf.getInternalNode(navList[0].from) : undefined;
+      if (first !== undefined) {
+        const { x, y } = first.internals.positionAbsolute;
+        void rf.setCenter(x + (first.measured.width ?? 0) / 2, y + (first.measured.height ?? 0) / 2, { zoom: START_ZOOM, duration: 300 });
+      } else {
+        // no flow: the top-left of the content
+        void rf.setViewport({ x: -box.x * START_ZOOM + 40, y: -box.y * START_ZOOM + 40, zoom: START_ZOOM }, { duration: 300 });
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [ready, focus, isMap, fitKey, flow, navList, rf]);
   const [navLocal, setNavLocal] = useState<string | null>(null);
   const navCurrent = edit !== undefined
     ? (selectedEdge0 !== null && navList.some((x) => x.id === selectedEdge0) ? selectedEdge0 : null)
@@ -747,7 +790,12 @@ function CanvasInner({ graph, map, violations, focus, changedIds = EMPTY, defaul
       <div className="canvas-top">
       {changes !== null && <LensBar counts={lensCounts} ripple={rippled?.info ?? null} onClearRipple={clearRipple} />}
       <div className="canvas-tools">
-        {!isMap && <Legend model={fullModel} hidden={hidden} onToggle={toggleHidden} />}
+        {!isMap && (
+          <Legend
+            model={fullModel} hidden={hidden} onToggle={toggleHidden}
+            emptyArch={{ shown: showEmptyArch, count: fullModel.emptyArch ?? 0, onToggle: toggleEmptyArch }}
+          />
+        )}
         {model.mode === 'flows' && !isMap && (
           <label className="canvas-flow">Flow{' '}
             <select
